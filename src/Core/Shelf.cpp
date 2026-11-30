@@ -880,6 +880,15 @@ bool Shelf::Spawn(const std::vector<std::string> &args) noexcept
 
 void Shelf::OpenTrash() noexcept
 {
+    // Desk shows it in a folder window (with its Empty button)
+    if (Shelf *shelf { GetShelf() }; shelf && shelf->m_deskRunning && shelf->m_bus)
+    {
+        sd_bus_call_method_async(shelf->m_bus->bus(), nullptr, DeskBusName, "/org/cuarzo/Desk", "org.cuarzo.Desk", "OpenTrash",
+                                 nullptr, nullptr, "");
+        sd_bus_flush(shelf->m_bus->bus());
+        return;
+    }
+
     // Not xdg-open: there's usually no x-scheme-handler/trash, so it falls back to the web browser.
     // GIO resolves trash:/// through GVfs (inode/directory), which opens the default file manager.
     Spawn({ "gio", "open", "trash:///" });

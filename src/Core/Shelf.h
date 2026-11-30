@@ -105,7 +105,7 @@ public:
     /// Runs a command (argv) detached.
     static bool Spawn(const std::vector<std::string> &argv) noexcept;
 
-    /// Opens the home trash (`trash:///`) in the file manager.
+    /// Opens the home trash: in a Desk window if Desk is running, else `trash:///` in the file manager.
     static void OpenTrash() noexcept;
 
     /// Minimized windows, in the order they were minimized.
