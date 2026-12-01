@@ -263,6 +263,11 @@ void Dock::applyMetrics() noexcept
 
     updateInputRegion();
     updateHitAreas();
+
+    // The hidden/shown positions depend on the dock's size: applied again (e.g. hidden at startup
+    // before the dock got its final size, leaving more of it on screen than DOCK_HIDDEN_VISIBLE)
+    if (!m_slide.isRunning())
+        setProgress(m_progress);
 }
 
 void Dock::rebuildItems() noexcept
@@ -410,7 +415,13 @@ void Dock::layoutEvent(const CZLayoutEvent &event)
     MLayerSurface::layoutEvent(event);
 
     if (event.changes.has(CZLayoutChangeSize))
+    {
         updateInputRegion();
+
+        // See applyMetrics(): the hidden position follows the laid out size
+        if (!m_slide.isRunning())
+            setProgress(m_progress);
+    }
 
     // Size, tile size or position changes move the thumbnail slots.
     reportThumbnailRects();
@@ -424,7 +435,12 @@ Int32 Dock::shownMargin() const noexcept
 
 Int32 Dock::hiddenMargin() const noexcept
 {
-    return -(Int32(std::lround(m_metrics.height)) + DockFrame::BaseMargins().fBottom - DOCK_HIDDEN_VISIBLE);
+    // The dock rect as laid out (it may be a few units taller than the metrics): only
+    // DOCK_HIDDEN_VISIBLE units of it remain on screen
+    const Float32 laidOut { layout().calculatedHeight() };
+    const Int32 height { std::isnan(laidOut) ? Int32(std::lround(m_metrics.height))
+                                             : std::max(Int32(std::lround(m_metrics.height)), Int32(std::lround(laidOut))) };
+    return -(height + DockFrame::BaseMargins().fBottom - DOCK_HIDDEN_VISIBLE);
 }
 
 void Dock::updateInputRegion() noexcept
