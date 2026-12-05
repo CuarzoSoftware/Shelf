@@ -17,6 +17,7 @@
 
 struct sd_bus_slot;
 namespace CZ { class CZEventSource; }
+class AppEditor;
 
 /**
  * @brief The Shelf dock app: owns the Marco app, the shared assets, the window model and one Dock
@@ -63,7 +64,7 @@ public:
     /**
      * @brief Pins the usual apps found installed (first launch only, see Settings::firstLaunch).
      *
-     * For each one (a browser, music, a camera, files, settings, an editor...) the first installed
+     * For each one (a browser, music, a camera, settings, an editor...; no file manager: files are Desk's tile) the first installed
      * candidate is pinned: known desktop ids of the app itself, its Flatpak and its alternatives.
      */
     void pinDefaultApps() noexcept;
@@ -85,8 +86,39 @@ public:
     /// The app's display name (its desktop entry Name), or the app id if it has none.
     std::string appName(const std::string &appId) const noexcept;
 
-    /// Pins / unpins an app (saved to the settings file).
+    /// Pins / unpins an app (saved to the settings file). Pinned without an entry, it gets one (see ownEntry()).
     void setPinned(const std::string &appId, bool pinned) noexcept;
+
+    /**
+     * @brief The app's own desktop entry, in Cuarzo's applications folder
+     *        (XDGKit::cuarzoApplicationsDir(), `~/.local/share/cuarzo/applications`): the one
+     *        every Cuarzo app uses, and the user edits (see editApp()). Installed entries are
+     *        copied there only when the user edits them.
+     *
+     * Made if it doesn't have one yet: a copy of its installed entry, or, if it has none (e.g. an
+     * app run from a terminal), a new one from what its windows tell: their app id
+     * (StartupWMClass), and the command line of their process (asked to Crystals, see its
+     * AppProcess method), its name and icon guessed from the app id.
+     *
+     * @return The file, empty if it couldn't be made.
+     */
+    std::filesystem::path ownEntry(const std::string &appId) noexcept;
+
+    /// The installed entry that ownEntry() overrides (empty if there's none: e.g. it was made from
+    /// its windows).
+    std::filesystem::path installedEntry(const std::string &appId) noexcept;
+
+    /// Removes ownEntry(): the installed one is used again (see installedEntry()).
+    bool restoreEntry(const std::string &appId) noexcept;
+
+    /// Shows the window that edits the app's entry (see AppEditor), made first (see ownEntry()).
+    void editApp(const std::string &appId) noexcept;
+
+    /// The app's entry changed (see AppEditor): its icon, name and windows are looked up again.
+    void entryChanged(const std::string &appId) noexcept;
+
+    /// App id of Shelf's own windows (see AppEditor): not shown in the dock.
+    static constexpr const char *ShelfAppId { "org.cuarzo.Shelf" };
 
     /// Replaces the pinned apps (and their order), e.g. after reordering them in the dock.
     void setPinnedApps(const std::vector<std::string> &appIds) noexcept;
@@ -168,8 +200,8 @@ public:
      * @brief Pins the apps of the .desktop files in @p files (other files are ignored), from
      *        position @p index of the pinned apps on.
      *
-     * Files outside the applications folders are installed to ~/.local/share/applications first
-     * (so they're found by id, like any app). Already pinned apps are moved there.
+     * Files of apps not installed are installed to Cuarzo's applications folder first (so they're
+     * found by id, like any app). Already pinned apps are moved there.
      *
      * @return Whether any app got pinned (the dock already shows it).
      */
@@ -227,6 +259,10 @@ private:
     sd_bus_slot *m_systemdMatch {};
     std::unordered_set<std::string> m_fullscreenOutputs;
     std::shared_ptr<CZBus> m_bus;
+    std::vector<std::unique_ptr<AppEditor>> m_editors;
+
+    /// The command line (argv) of the process of a window with app id @p windowAppId (see ownEntry()).
+    std::vector<std::string> windowCommand(const std::string &windowAppId) noexcept;
 };
 
 #endif // SHELF_H

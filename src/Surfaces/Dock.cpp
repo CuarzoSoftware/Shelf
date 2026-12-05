@@ -1569,6 +1569,7 @@ void Dock::buildAppMenu(const std::string &appId) noexcept
 
     const bool pinned { shelf->isPinned(appId) };
     addMenuAction("Keep in Dock", [appId, pinned]{ GetShelf()->setPinned(appId, !pinned); }).setChecked(pinned);
+    addMenuAction("Edit App…", [appId]{ GetShelf()->editApp(appId); });
 
     addMenuDivider();
 

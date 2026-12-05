@@ -52,6 +52,9 @@ public:
      */
     std::shared_ptr<RImage> appIcon(const std::string &appId) noexcept;
 
+    /// Its entry changed (see Shelf::entryChanged()): appIcon() loads it again.
+    void forgetAppIcon(const std::string &appId) noexcept { m_appIcons.erase(appId); }
+
     /// Generic window icon (minimized windows).
     std::shared_ptr<RImage> windowIcon() noexcept;
 
@@ -84,9 +87,11 @@ public:
     /// Trash icon (with papers when @p full).
     std::shared_ptr<RImage> trashIcon(bool full = false) noexcept;
 
-private:
-    /// First themed icon found among @p names (cached, including misses).
+    /// First themed icon found among @p names (theme icon names or absolute paths; cached,
+    /// including misses), e.g. the icon typed in AppEditor.
     std::shared_ptr<RImage> themedIcon(const std::vector<std::string> &names) noexcept;
+
+private:
 
     /// Dock icon lookup (DOCK_ICON_THEME first, at DOCK_ICON_LOAD_SIZE).
     static ABIconKey iconKey(std::vector<std::string> names, const std::string &appId = {}) noexcept;

@@ -1,4 +1,7 @@
 #include <Core/Shelf.h>
+#include <Core/AppEntryFile.h>
+#include <Window/AppEditor.h>
+#include <fstream>
 #include <CZ/XDG/XDGGPU.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <Core/Log.h>
@@ -37,6 +40,7 @@ Shelf::Shelf() noexcept
         return;
 
     xdgkit = XDGKit::Make();
+    marco->setAppId(ShelfAppId); // Its windows aren't shown in the dock (see updateModel())
 
     // Apps launched from the dock get their own systemd scope: they count as running until their
     // last process exits, even with no windows (see initScopeWatch())
@@ -60,6 +64,8 @@ Shelf::Shelf() noexcept
 
 Shelf::~Shelf() noexcept
 {
+    m_editors.clear();
+
     if (m_deskMatch)
         sd_bus_slot_unref(m_deskMatch);
 
@@ -178,6 +184,10 @@ void Shelf::updateModel() noexcept
 
     for (MForeignToplevel *w : m_windows)
     {
+        // Shelf's own (see AppEditor): not an app of the dock
+        if (w->props().appId == ShelfAppId)
+            continue;
+
         // Desk's go with its tile
         if (IsDeskWindow(*w))
             m_deskWindows.push_back(w);
@@ -217,7 +227,7 @@ void Shelf::updateModel() noexcept
 
     for (MForeignToplevel *w : m_windows)
     {
-        if (IsDeskWindow(*w))
+        if (IsDeskWindow(*w) || w->props().appId == ShelfAppId)
             continue;
 
         const std::string id { appIdOf(*w) };
@@ -645,14 +655,11 @@ bool Shelf::pinDesktopFiles(const std::vector<std::filesystem::path> &files, siz
 
         const std::string id { file.stem().string() };
 
-        // Not an installed app (e.g. dropped from the desktop or Downloads): install it, so it's
-        // found by its id like any other (launching, icons, matching its windows).
-        if (auto installed { xdgkit->desktopEntry(id) }; !installed)
+        // Not an installed app (e.g. dropped from the desktop or Downloads): installed in Cuarzo's
+        // folder, so it's found by its id like any other (launching, icons, matching its windows)
+        if (!xdgkit->desktopEntry(id))
         {
-            const char *dataHome { getenv("XDG_DATA_HOME") };
-            const char *home { getenv("HOME") };
-            const std::filesystem::path dir { dataHome && dataHome[0] == '/' ? std::filesystem::path(dataHome) / "applications" :
-                                              std::filesystem::path(home ? home : "") / ".local/share/applications" };
+            const std::filesystem::path dir { xdgkit->cuarzoApplicationsDir() };
             std::error_code ec;
             std::filesystem::create_directories(dir, ec);
             std::filesystem::copy_file(file, dir / file.filename(), std::filesystem::copy_options::skip_existing, ec);
@@ -773,14 +780,14 @@ void Shelf::pinDefaultApps() noexcept
     if (!xdgkit)
         return;
 
-    // In dock order. Each: candidate desktop ids, the first one installed wins
+    // In dock order. Each: candidate desktop ids, the first one installed wins. No file manager:
+    // files are Desk's (its fixed tile, first in the dock)
     static const std::vector<std::vector<const char*>> defaults
     {
         { "org.mozilla.firefox", "firefox", "firefox-esr" },
         { "com.spotify.Client", "spotify", "spotify-client" },
         { "google-chrome", "com.google.Chrome", "google-chrome-stable" },
         { "org.gnome.Snapshot", "org.gnome.Cheese", "cheese", "org.kde.kamoso" },                                     // Camera
-        { "org.gnome.Nautilus", "org.kde.dolphin", "nemo", "org.xfce.thunar", "thunar", "pcmanfm-qt", "pcmanfm" },     // Files
         { "org.cuarzo.Settings" },
         { "org.inkscape.Inkscape", "inkscape" },
         { "org.gnome.Calculator", "gnome-calculator", "org.kde.kcalc", "qalculate-gtk", "galculator" },               // Calculator
@@ -823,7 +830,14 @@ void Shelf::setPinned(const std::string &appId, bool pinned) noexcept
         return;
 
     if (pinned)
+    {
+        // Without an entry (e.g. run from a terminal): one made from its windows, so the dock can
+        // launch it (see ownEntry()). Installed ones are copied only to be edited (see editApp())
+        if (xdgkit && !xdgkit->desktopEntry(appId) && ownEntry(appId).empty())
+            Log(CZWarning, CZLN, "{} pinned without an entry: it can't be launched from the dock", appId);
+
         settings.pinnedApps.push_back(appId);
+    }
     else
         std::erase(settings.pinnedApps, appId);
 
@@ -892,4 +906,202 @@ void Shelf::OpenTrash() noexcept
     // Not xdg-open: there's usually no x-scheme-handler/trash, so it falls back to the web browser.
     // GIO resolves trash:/// through GVfs (inode/directory), which opens the default file manager.
     Spawn({ "gio", "open", "trash:///" });
+}
+
+/* ------------------------------------- Own desktop entries ------------------------------------- */
+
+namespace fs = std::filesystem;
+
+std::vector<std::string> Shelf::windowCommand(const std::string &windowAppId) noexcept
+{
+    if (!m_bus || windowAppId.empty())
+        return {};
+
+    // Crystals knows each window's process (see its ShellBus). Briefly blocking: it answers right away
+    sd_bus_message *call { nullptr }, *reply { nullptr };
+    sd_bus_error error SD_BUS_ERROR_NULL;
+    UInt32 pid { 0 };
+
+    if (sd_bus_message_new_method_call(m_bus->bus(), &call, "org.cuarzo.Crystals", "/org/cuarzo/Crystals",
+                                       "org.cuarzo.Crystals", "AppProcess") >= 0 &&
+        sd_bus_message_append(call, "s", windowAppId.c_str()) >= 0 &&
+        sd_bus_call(m_bus->bus(), call, 1000000, &error, &reply) >= 0)
+        sd_bus_message_read(reply, "u", &pid);
+    else
+        Log(CZWarning, CZLN, "Can't ask Crystals for the process of {}: {}", windowAppId, error.message ? error.message : "no reply");
+
+    sd_bus_error_free(&error);
+    sd_bus_message_unref(call);
+    sd_bus_message_unref(reply);
+
+    if (pid == 0)
+        return {};
+
+    std::ifstream file { "/proc/" + std::to_string(pid) + "/cmdline", std::ios::binary };
+    std::vector<std::string> args;
+
+    for (std::string arg; std::getline(file, arg, '\0');)
+        args.emplace_back(std::move(arg));
+
+    return args;
+}
+
+// The installed entry of an id (not Cuarzo's own), in the usual applications folders
+fs::path Shelf::installedEntry(const std::string &appId) noexcept
+{
+    if (!xdgkit || appId.empty())
+        return {};
+
+    std::vector<fs::path> dirs;
+
+    if (const char *dataHome { getenv("XDG_DATA_HOME") }; dataHome && dataHome[0] == '/')
+        dirs.emplace_back(fs::path(dataHome) / "applications");
+    else if (!xdgkit->homeDir().empty())
+        dirs.emplace_back(xdgkit->homeDir() / ".local/share/applications");
+
+    for (const auto &dir : xdgkit->dataDirs())
+        dirs.emplace_back(dir / "applications");
+
+    std::string lower { appId };
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c){ return std::tolower(c); });
+
+    // The first file wins (like XDGKit::desktopEntry()): a Hidden one means the app was removed
+    for (const auto &dir : dirs)
+        for (const auto &id : { appId, lower })
+        {
+            std::error_code ec;
+            const fs::path file { dir / (id + ".desktop") };
+
+            if (fs::is_regular_file(file, ec))
+                return XDGDesktopEntry::Load(file) ? file : fs::path {};
+        }
+
+    return {};
+}
+
+fs::path Shelf::ownEntry(const std::string &appId) noexcept
+{
+    if (!xdgkit || appId.empty() || appId.find('/') != std::string::npos || appId.front() == '.')
+        return {};
+
+    const fs::path dir { xdgkit->cuarzoApplicationsDir() };
+
+    if (dir.empty())
+        return {};
+
+    const auto entry { xdgkit->desktopEntry(appId) };
+
+    if (entry && entry->path.parent_path() == dir)
+        return entry->path;
+
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path path { dir / ((entry ? entry->id : appId) + ".desktop") };
+
+    if (entry)
+    {
+        // A copy of the installed one (replacing one of Cuarzo's that isn't valid, if any)
+        fs::copy_file(entry->path, path, fs::copy_options::overwrite_existing, ec);
+
+        if (ec)
+        {
+            Log(CZError, CZLN, "Can't copy {} to {}: {}", entry->path.string(), dir.string(), ec.message());
+            return {};
+        }
+
+        Log(CZInfo, CZLN, "{}: own entry copied from {}", appId, entry->path.string());
+    }
+    else
+    {
+        // None: made from what its windows tell (they have the app id as theirs, see appIdForWindow())
+        std::string windowAppId { appId };
+
+        for (const App &app : m_apps)
+            if (app.appId == appId && !app.windows.empty())
+                windowAppId = app.windows.front()->props().appId;
+
+        // Its name from the app id: "org.gnome.TextEditor" → "TextEditor", "foot" → "Foot"
+        std::string name { appId.substr(appId.find_last_of('.') == std::string::npos ? 0 : appId.find_last_of('.') + 1) };
+
+        if (name.empty())
+            name = appId;
+
+        name.front() = char(std::toupper((unsigned char)name.front()));
+
+        std::string exec;
+
+        for (const auto &arg : windowCommand(windowAppId))
+            exec += (exec.empty() ? "" : " ") + AppEntryFile::QuoteArg(arg);
+
+        AppEntryFile file;
+        file.set("Name", name);
+        file.set("Exec", exec);
+        file.set("Icon", appId);
+        file.set("StartupWMClass", windowAppId);
+        file.set("Terminal", "false");
+
+        if (!file.save(path))
+        {
+            Log(CZError, CZLN, "Can't write {}", path.string());
+            return {};
+        }
+
+        Log(CZInfo, CZLN, "{}: own entry made from its windows (command: {})", appId, exec.empty() ? "unknown" : exec);
+    }
+
+    xdgkit->forgetDesktopEntry(appId);
+    return path;
+}
+
+bool Shelf::restoreEntry(const std::string &appId) noexcept
+{
+    const auto entry { xdgkit ? xdgkit->desktopEntry(appId) : nullptr };
+
+    // Only if there's an installed one to go back to (else the app would have none)
+    if (!entry || entry->path.parent_path() != xdgkit->cuarzoApplicationsDir() || installedEntry(appId).empty())
+        return false;
+
+    std::error_code ec;
+    fs::remove(entry->path, ec);
+
+    if (ec)
+    {
+        Log(CZError, CZLN, "Can't remove {}: {}", entry->path.string(), ec.message());
+        return false;
+    }
+
+    Log(CZInfo, CZLN, "{}: own entry removed, the installed one is used again", appId);
+    entryChanged(appId);
+    return true;
+}
+
+void Shelf::editApp(const std::string &appId) noexcept
+{
+    // Those closed are gone
+    std::erase_if(m_editors, [](const auto &editor){ return !editor->mapped(); });
+
+    for (const auto &editor : m_editors)
+        if (editor->appId() == appId)
+        {
+            editor->activate();
+            return;
+        }
+
+    const fs::path path { ownEntry(appId) };
+
+    if (path.empty())
+        return;
+
+    auto &editor { *m_editors.emplace_back(std::make_unique<AppEditor>(appId, path)) };
+    editor.setMapped(true);
+    editor.activate();
+}
+
+void Shelf::entryChanged(const std::string &appId) noexcept
+{
+    if (xdgkit)
+        xdgkit->forgetDesktopEntry(appId);
+
+    assets.forgetAppIcon(appId);
+    updateModel();
 }

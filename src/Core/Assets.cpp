@@ -7,6 +7,7 @@
 #include <CZ/skia/core/SkRRect.h>
 #include <CZ/skia/effects/SkImageFilters.h>
 #include <Core/Shelf.h>
+#include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/Marco/MScreen.h>
 #include <cmath>
 #include <CZ/Ream/RCore.h>
@@ -110,9 +111,16 @@ std::shared_ptr<RImage> Assets::appIcon(const std::string &appId) noexcept
     if (auto it { m_appIcons.find(appId) }; it != m_appIcons.end())
         return it->second;
 
-    // The Icon of the app's .desktop entry (resolved by the service in remote mode), else the
-    // app id itself as an icon name, else the generic app icon
+    // The Icon of the app's .desktop entry, else the app id itself as an icon name, else the
+    // generic app icon
     std::vector<std::string> names;
+    const auto entry { appId.empty() || !GetShelf()->xdgkit ? nullptr : GetShelf()->xdgkit->desktopEntry(appId) };
+
+    // Read here, not by the service (given the app id, it looks the entry up in its own XDGKit,
+    // which may be older than an edit, see Shelf::entryChanged()). The key changes with it: an
+    // edited icon isn't one cached
+    if (entry && !entry->icon.empty())
+        names.emplace_back(entry->icon);
 
     if (!appId.empty())
         names.emplace_back(appId);
@@ -120,7 +128,7 @@ std::shared_ptr<RImage> Assets::appIcon(const std::string &appId) noexcept
     names.emplace_back("application-default-icon");
     names.emplace_back("application-x-executable");
 
-    auto image { load(iconKey(std::move(names), appId)) };
+    auto image { load(iconKey(std::move(names), entry ? std::string {} : appId)) };
 
     if (!image)
         Log(CZWarning, CZLN, "No icon found for app id '{}'", appId);

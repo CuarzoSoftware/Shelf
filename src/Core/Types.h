@@ -158,7 +158,7 @@ constexpr SkScalar DOCK_ICON_SHADOW_RADIUS   { 6.f };
 constexpr Int32    DOCK_ICON_SHADOW_OFFSET_Y { 1 };
 
 // Running indicator under app icons.
-inline const CZ::CZAdaptiveColor DOCK_INDICATOR_COLOR { 0xB3000000, 0xE6FFFFFF };
+inline const CZ::CZAdaptiveColor DOCK_INDICATOR_COLOR { 0x80000000, 0xCFFFFFFF };
 
 // --- Forward declarations --------------------------------------------------------------------
 
