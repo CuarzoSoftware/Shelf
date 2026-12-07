@@ -22,7 +22,9 @@
 #include <thread>
 #include <vector>
 
-namespace CZ { class CZEventSource; }
+namespace CZ { class CZEventSource; class CZBus; }
+struct sd_bus_slot;
+struct sd_bus_message;
 
 /**
  * @brief Chooses a theme icon (AppEditor's "Choose…"): every icon of the installed themes in a
@@ -39,6 +41,8 @@ namespace CZ { class CZEventSource; }
  * of a theme (its own and those it inherits, e.g. hicolor's app icons) drawn from it, or those of
  * every theme (All Themes: each theme's own version of an icon, side by side, with the theme's
  * name under it). It starts on the dock's theme.
+ * "From File…" picks a picture instead (PNG or SVG) with the desktop's file chooser (the XDG
+ * desktop portal's): its path is what's chosen (the file is used where it is, not copied).
  * Choosing an icon gives its name, or, from a theme the dock doesn't use, the path of its file
  * (so it looks like it did here). Clicking selects, double clicking (or Enter, or Choose) chooses. Escape (or ⌘W) closes it.
  */
@@ -92,6 +96,7 @@ public:
     /* Footer */
     AKContainer footer { YGFlexDirectionRow, false, this };
     AKText selectedName { "", &footer };
+    AKButton fromFile { "From File…", &footer };
     AKButton cancel { "Cancel", &footer };
     AKButton choose { "Choose", &footer };
 
@@ -107,6 +112,15 @@ private:
     void updateFooter() noexcept;
     void accept() noexcept;
     void close() noexcept;
+
+    // The file chooser (org.freedesktop.portal.FileChooser.OpenFile)
+    void chooseFile() noexcept;
+    void fileResponse(sd_bus_message *m) noexcept;
+    void endFileRequest() noexcept;
+    std::shared_ptr<CZBus> m_bus;
+    sd_bus_slot *m_fileCall {}, *m_fileResponse {};
+    std::string m_fileRequest; // The request's object path, once known
+    bool m_choosingFile { false };
 
     std::function<void(const std::string&)> m_chosen;
     std::string m_selected, m_selectedTheme; // Its name and theme (kept while filtering; the theme only with All Themes)

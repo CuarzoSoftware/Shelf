@@ -150,6 +150,12 @@ public:
     /// macOS Dock's Finder. Tracked through its org.cuarzo.Desk session bus name.
     bool deskRunning() const noexcept { return m_deskRunning; }
 
+    /// Whether Launchpad (cz-launchpad) is installed: the docks show its tile.
+    static bool LaunchpadInstalled() noexcept;
+
+    /// Shows or hides Launchpad (running it toggles the one already running), on @p screen.
+    void toggleLaunchpad(const std::string &screen = {}) noexcept;
+
     /// App id of Desk's windows (its folder windows): they go with the Desk tile, not an app of their own.
     static constexpr const char *DeskAppId { "org.cuarzo.Desk" };
 

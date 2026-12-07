@@ -19,6 +19,7 @@
 #include <systemd/sd-bus.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <sstream>
 #include <unistd.h>
 #include <algorithm>
 #include <cstdlib>
@@ -884,6 +885,57 @@ bool Shelf::launch(const std::string &appId, const XDGGPU *gpu) noexcept
     }
 
     return true;
+}
+
+bool Shelf::LaunchpadInstalled() noexcept
+{
+    // Looked up once: in the PATH, like Crystals starts it
+    static const bool installed { []{
+        const char *env { getenv("PATH") };
+        std::stringstream path { env ? env : "/usr/local/bin:/usr/bin" };
+
+        for (std::string dir; std::getline(path, dir, ':');)
+            if (!dir.empty() && access((dir + "/cz-launchpad").c_str(), X_OK) == 0)
+                return true;
+
+        return false;
+    }() };
+    return installed;
+}
+
+void Shelf::toggleLaunchpad(const std::string &screen) noexcept
+{
+    // Running (Crystals starts it hidden): toggled on that screen. Else started, which shows it
+    if (m_bus)
+    {
+        sd_bus_message *call {};
+        int r { sd_bus_message_new_method_call(m_bus->bus(), &call, "org.cuarzo.Launchpad", "/org/cuarzo/Launchpad", "org.cuarzo.Launchpad", "Toggle") };
+
+        if (r >= 0)
+            r = sd_bus_message_set_auto_start(call, false);
+
+        if (r >= 0)
+            r = sd_bus_message_append(call, "s", screen.c_str());
+
+        if (r >= 0)
+            r = sd_bus_call_async(m_bus->bus(), nullptr, call,
+                [](sd_bus_message *reply, void *, sd_bus_error *) -> int {
+                    if (sd_bus_message_is_method_error(reply, nullptr))
+                        Spawn({ "cz-launchpad" });
+
+                    return 0;
+                }, nullptr, 2000000);
+
+        sd_bus_message_unref(call);
+
+        if (r >= 0)
+        {
+            sd_bus_flush(m_bus->bus());
+            return;
+        }
+    }
+
+    Spawn({ "cz-launchpad" });
 }
 
 bool Shelf::Spawn(const std::vector<std::string> &args) noexcept

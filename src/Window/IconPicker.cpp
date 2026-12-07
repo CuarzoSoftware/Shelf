@@ -17,6 +17,9 @@
 #include <CZ/XDG/XDGIcon.h>
 #include <linux/input-event-codes.h>
 #include <sys/eventfd.h>
+#include <systemd/sd-bus.h>
+#include <CZ/Core/CZBus.h>
+#include <cstring>
 #include <algorithm>
 #include <unordered_set>
 
@@ -198,15 +201,20 @@ IconPicker::IconPicker(const std::string &current, std::function<void(const std:
     selectedName.layout().setFlex(1.f);
     selectedName.layout().setMinWidth(0.f);
 
-    for (AKButton *button : { &cancel, &choose })
+    for (AKButton *button : { &fromFile, &cancel, &choose })
     {
         button->layout().setMinWidth(80.f);
         button->layout().setFlexShrink(0.f);
     }
 
-    cancel.setBackgroundColor(CZAdaptiveColor(0xFFEDEDED, 0xFF3A3A3C));
-    cancel.setContentColor(AKTheme::ControlText);
-    cancel.setAutoContentColor(false);
+    for (AKButton *button : { &fromFile, &cancel })
+    {
+        button->setBackgroundColor(CZAdaptiveColor(0xFFEDEDED, 0xFF3A3A3C));
+        button->setContentColor(AKTheme::ControlText);
+        button->setAutoContentColor(false);
+    }
+
+    fromFile.onClick.subscribe(this, [this](const auto &){ chooseFile(); });
     choose.setBackgroundColor(AKTheme::ControlAccent);
     choose.setContentColor(AKTheme::White);
     choose.setAutoContentColor(false);
@@ -282,6 +290,7 @@ IconPicker::IconPicker(const std::string &current, std::function<void(const std:
 
 IconPicker::~IconPicker() noexcept
 {
+    endFileRequest();
     m_quit = true;
 
     if (m_thread.joinable())
@@ -513,6 +522,186 @@ void IconPicker::accept() noexcept
 
     if (chosen)
         chosen(name);
+}
+
+/* ---------------------------------------- From a file ---------------------------------------- */
+
+static constexpr const char *PortalName { "org.freedesktop.portal.Desktop" };
+static constexpr const char *PortalPath { "/org/freedesktop/portal/desktop" };
+
+static std::string UriToPath(std::string_view uri) noexcept
+{
+    if (!uri.starts_with("file://"))
+        return {};
+
+    uri.remove_prefix(7);
+
+    // file://host/path: only local ones
+    if (const auto slash { uri.find('/') }; slash == std::string_view::npos)
+        return {};
+    else
+        uri.remove_prefix(slash);
+
+    std::string path;
+
+    for (size_t i = 0; i < uri.size(); i++)
+    {
+        if (uri[i] == '%' && i + 2 < uri.size() + 0 && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) && std::isxdigit(static_cast<unsigned char>(uri[i + 2])))
+        {
+            path += char(std::stoi(std::string(uri.substr(i + 1, 2)), nullptr, 16));
+            i += 2;
+        }
+        else
+            path += uri[i];
+    }
+
+    return path;
+}
+
+void IconPicker::endFileRequest() noexcept
+{
+    if (m_fileCall)
+        sd_bus_slot_unref(m_fileCall);
+
+    if (m_fileResponse)
+        sd_bus_slot_unref(m_fileResponse);
+
+    m_fileCall = m_fileResponse = nullptr;
+    m_fileRequest.clear();
+    m_choosingFile = false;
+    fromFile.setEnabled(true);
+}
+
+void IconPicker::chooseFile() noexcept
+{
+    if (m_choosingFile || m_done)
+        return;
+
+    if (!m_bus)
+        m_bus = CZBus::GetOrMakeUser();
+
+    if (!m_bus)
+    {
+        Log(CZError, CZLN, "No session bus: can't open the file chooser");
+        return;
+    }
+
+    sd_bus *bus { m_bus->bus() };
+
+    // The answer: a Response signal from the request (its path comes with the call's reply, but
+    // it's known beforehand too: listened to from the portal, whichever the path, then compared)
+    int ret { sd_bus_match_signal_async(bus, &m_fileResponse, PortalName, nullptr, "org.freedesktop.portal.Request", "Response",
+        [](sd_bus_message *m, void *data, sd_bus_error*) -> int {
+            static_cast<IconPicker*>(data)->fileResponse(m);
+            return 0;
+        }, nullptr, this) };
+
+    sd_bus_message *m {};
+
+    if (ret >= 0)
+        ret = sd_bus_message_new_method_call(bus, &m, PortalName, PortalPath, "org.freedesktop.portal.FileChooser", "OpenFile");
+
+    // (parent window, title, options). Options: modal, and the pictures an icon can be (the
+    // filter: its name and its globs, (us) with 0 for a glob)
+    if (ret >= 0) ret = sd_bus_message_append(m, "ss", "", "Choose an Icon");
+    if (ret >= 0) ret = sd_bus_message_open_container(m, 'a', "{sv}");
+    if (ret >= 0) ret = sd_bus_message_append(m, "{sv}", "handle_token", "s", ("czshelf" + std::to_string(CZTime::Ms())).c_str());
+    if (ret >= 0) ret = sd_bus_message_append(m, "{sv}", "modal", "b", 1);
+    if (ret >= 0) ret = sd_bus_message_append(m, "{sv}", "multiple", "b", 0);
+    if (ret >= 0) ret = sd_bus_message_append(m, "{sv}", "accept_label", "s", "Choose");
+    if (ret >= 0) ret = sd_bus_message_open_container(m, 'e', "sv");
+    if (ret >= 0) ret = sd_bus_message_append(m, "s", "filters");
+    if (ret >= 0) ret = sd_bus_message_open_container(m, 'v', "a(sa(us))");
+    if (ret >= 0) ret = sd_bus_message_append(m, "a(sa(us))", 1, "Pictures (PNG, SVG)", 4, 0u, "*.png", 0u, "*.PNG", 0u, "*.svg", 0u, "*.SVG");
+    if (ret >= 0) ret = sd_bus_message_close_container(m);
+    if (ret >= 0) ret = sd_bus_message_close_container(m);
+    if (ret >= 0) ret = sd_bus_message_close_container(m);
+
+    if (ret >= 0)
+        ret = sd_bus_call_async(bus, &m_fileCall, m, [](sd_bus_message *reply, void *data, sd_bus_error*) -> int {
+            auto &self { *static_cast<IconPicker*>(data) };
+            const char *path {};
+
+            if (sd_bus_message_is_method_error(reply, nullptr) || sd_bus_message_read(reply, "o", &path) < 0 || !path)
+            {
+                const sd_bus_error *error { sd_bus_message_get_error(reply) };
+                Log(CZError, CZLN, "The file chooser couldn't be opened: {}", error && error->message ? error->message : "bad reply");
+                self.endFileRequest();
+                return 0;
+            }
+
+            self.m_fileRequest = path;
+            return 0;
+        }, this, 0);
+
+    if (m)
+        sd_bus_message_unref(m);
+
+    if (ret < 0)
+    {
+        Log(CZError, CZLN, "The file chooser couldn't be asked for: {}", strerror(-ret));
+        endFileRequest();
+        return;
+    }
+
+    m_choosingFile = true;
+    fromFile.setEnabled(false);
+    sd_bus_flush(bus);
+}
+
+void IconPicker::fileResponse(sd_bus_message *m) noexcept
+{
+    // Of this request (the reply with its path comes before the user answers)
+    const char *path { sd_bus_message_get_path(m) };
+
+    if (!m_choosingFile || m_fileRequest.empty() || !path || m_fileRequest != path)
+        return;
+
+    UInt32 response { 2 };
+    std::string file;
+
+    // (response, results): 0 if chosen, results["uris"] = as
+    if (sd_bus_message_read(m, "u", &response) >= 0 && response == 0 && sd_bus_message_enter_container(m, 'a', "{sv}") >= 0)
+    {
+        while (file.empty() && sd_bus_message_enter_container(m, 'e', "sv") > 0)
+        {
+            const char *key {};
+
+            if (sd_bus_message_read(m, "s", &key) >= 0 && key && std::string_view(key) == "uris" &&
+                sd_bus_message_enter_container(m, 'v', "as") >= 0)
+            {
+                if (sd_bus_message_enter_container(m, 'a', "s") >= 0)
+                {
+                    const char *uri {};
+
+                    if (sd_bus_message_read(m, "s", &uri) > 0 && uri)
+                        file = UriToPath(uri);
+
+                    while (sd_bus_message_read(m, "s", &uri) > 0) {}
+                    sd_bus_message_exit_container(m);
+                }
+
+                sd_bus_message_exit_container(m);
+            }
+            else
+                sd_bus_message_skip(m, "v");
+
+            sd_bus_message_exit_container(m);
+        }
+    }
+
+    endFileRequest();
+
+    // Cancelled: back to the icons
+    if (file.empty() || m_done)
+        return;
+
+    m_done = true;
+    auto chosen { std::move(m_chosen) };
+    setMapped(false); // Destroyed by its owner (see AppEditor)
+
+    if (chosen)
+        chosen(file);
 }
 
 void IconPicker::close() noexcept

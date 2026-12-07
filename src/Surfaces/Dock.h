@@ -156,7 +156,9 @@ private:
     Int32 screenWidth() const noexcept;
     void rebuildItems() noexcept;
     void syncDeskItem() noexcept;
-    Int32 deskSlots() const noexcept { return m_deskItem ? 1 : 0; }
+    void syncLaunchpadItem() noexcept;
+    /// The fixed tiles before the apps: Desk's and Launchpad's.
+    Int32 deskSlots() const noexcept { return (m_deskItem ? 1 : 0) + (m_launchpadItem ? 1 : 0); }
     void menuClosed() noexcept;
     void buildAppMenu(const std::string &appId) noexcept;
     /// The Desk tile's menu: Desk's windows and New Window.
@@ -260,6 +262,9 @@ private:
     // Desk's tile (while it runs): always the first app, can't be moved (like Finder's).
     std::unique_ptr<DockItem> m_deskItem;
 
+    // Launchpad's tile (if it's installed): right after Desk's, can't be moved either.
+    std::unique_ptr<DockItem> m_launchpadItem;
+
     // Reordering: the drag & drop session (icon surface, reused) and the item being dragged. Its
     // icon is hidden while dragged; its slot moves to wherever it would be dropped.
     std::unique_ptr<MDND> m_dnd;
@@ -284,7 +289,8 @@ private:
 
     bool m_autoHide { true };
     bool m_dndInside { false };   // A drag & drop session is over the dock (from any client)
-    bool m_trashTarget { false }; // Files are being dragged over the trash
+    bool m_trashTarget { false }; // Files (or one of the dock's apps) are being dragged over the trash
+    bool m_appOverTrash { false }; // The app being dragged is over the trash: dropped there, it leaves the dock
     bool m_pointerInside { false };
     bool m_exposeShown { false };
     bool m_autoHideSetting { true }; // m_autoHide is the effective one (also while fullscreen)

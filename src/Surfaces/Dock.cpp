@@ -248,6 +248,9 @@ void Dock::applyMetrics() noexcept
     if (m_deskItem)
         m_deskItem->setMetrics(m);
 
+    if (m_launchpadItem)
+        m_launchpadItem->setMetrics(m);
+
     divider.setMetrics(m);
     setBorderRadius(CZBorderRadius::Make(Int32(std::lround(m.radius))));
 
@@ -283,6 +286,7 @@ void Dock::rebuildItems() noexcept
     auto &assets { shelf->assets };
 
     syncDeskItem();
+    syncLaunchpadItem();
     m_appItems.clear();
 
     // Apps: activate the app's most recent window (restoring it if minimized), or launch it if it has
@@ -823,6 +827,7 @@ void Dock::setTrashTarget(bool target) noexcept
 void Dock::dndLeft() noexcept
 {
     m_dndInside = false;
+    m_appOverTrash = false;
     setTrashTarget(false);
 
     if (!m_pinGapHeld)
@@ -842,6 +847,20 @@ void Dock::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
         return;
     }
 
+    // One of the dock's apps over the trash: dropped there, it leaves the dock (see endDrag())
+    if (reordering() && m_trash && offer.hasMimeType(DOCK_APP_MIME_TYPE) &&
+        SkRect::Make(m_trash->worldRect()).contains(pos.x(), pos.y()))
+    {
+        offer.accept(DOCK_APP_MIME_TYPE);
+        offer.setActions(MDNDOffer::Move, MDNDOffer::Move);
+        m_lastDragPos = pos;
+        m_lastDragPosValid = true;
+        m_appOverTrash = true;
+        setTrashTarget(true);
+        return;
+    }
+
+    m_appOverTrash = false;
     setTrashTarget(false);
 
     // Files from other apps: a single application .desktop file (not in the dock yet) is pinned
@@ -1173,6 +1192,11 @@ void Dock::catcherDragOver(MDNDOffer &offer, const SkPoint &screenPos) noexcept
 
     if (SkRect::Make(worldRect()).contains(local.x(), local.y()))
         dragOver(offer, local);
+    else if (m_appOverTrash)
+    {
+        m_appOverTrash = false;
+        setTrashTarget(false);
+    }
 }
 
 void Dock::startFly(const SkPoint &local) noexcept
@@ -1209,7 +1233,10 @@ void Dock::catcherDropped(MDNDOffer &offer, const SkPoint &screenPos) noexcept
         if (SkRect::Make(worldRect()).contains(local.x(), local.y()))
             dragOver(offer, local);
 
-        startFly(local);
+        // Into the trash: nothing flies back
+        if (!m_appOverTrash)
+            startFly(local);
+
         m_droppedOnDock = true;
     }
     else
@@ -1234,10 +1261,15 @@ void Dock::endDrag() noexcept
 
     DockItem *item { m_dragItem.get() };
 
-    // Wherever it's released (or if the drag gets cancelled), the app keeps the last slot opened
-    // for it, like on macOS. Not caught by the drop catcher (e.g. released before it showed up):
-    // fly from the last known pointer position.
-    if (!m_droppedOnDock && !m_fly)
+    // Dropped on the trash: it leaves the dock (its windows, if any, keep it there until closed)
+    const bool trashed { m_appOverTrash && m_droppedOnDock };
+    m_appOverTrash = false;
+    setTrashTarget(false);
+
+    // Wherever else it's released (or if the drag gets cancelled), the app keeps the last slot
+    // opened for it, like on macOS. Not caught by the drop catcher (e.g. released before it showed
+    // up): fly from the last known pointer position.
+    if (!trashed && !m_droppedOnDock && !m_fly)
         startFly(m_lastDragPosValid ? m_lastDragPos : SkPoint::Make(SkRect::Make(item->icon.worldRect()).centerX(), SkRect::Make(item->icon.worldRect()).centerY()));
 
     m_lastDragPosValid = false;
@@ -1255,8 +1287,11 @@ void Dock::endDrag() noexcept
     std::vector<std::string> pinned;
 
     for (const auto &i : m_appItems)
-        if (i->appId == m_dragAppId || GetShelf()->isPinned(i->appId))
+        if (i->appId == m_dragAppId ? !trashed : GetShelf()->isPinned(i->appId))
             pinned.emplace_back(i->appId);
+
+    if (trashed)
+        Log(CZInfo, CZLN, "{} dragged to the trash: unpinned", m_dragAppId);
 
     GetShelf()->setPinnedApps(pinned);
 
@@ -1378,6 +1413,49 @@ void Dock::syncDeskItem() noexcept
     // No onDragStarted: it can't be moved.
     setupItem(*m_deskItem);
     m_deskItem->setMetrics(m_metrics);
+    updateHitAreas();
+}
+
+void Dock::syncLaunchpadItem() noexcept
+{
+    if (!Shelf::LaunchpadInstalled())
+        return;
+
+    // Its icon may have been edited (see Shelf::entryChanged())
+    if (m_launchpadItem)
+    {
+        m_launchpadItem->icon.setImage(GetShelf()->assets.launchpadIcon());
+        return;
+    }
+
+    m_launchpadItem = std::make_unique<DockItem>(GetShelf()->assets.launchpadIcon(), &apps);
+
+    // Right after Desk's tile (first without it: Desk's goes before the first one when it appears)
+    if (m_deskItem)
+        m_launchpadItem->insertAfter(m_deskItem.get());
+    else if (!apps.children().empty() && apps.children().front() != m_launchpadItem.get())
+        m_launchpadItem->insertBefore(apps.children().front());
+
+    m_launchpadItem->label = []{
+        const std::string name { GetShelf()->appName(LAUNCHPAD_APP_ID) };
+        return name.empty() || name == LAUNCHPAD_APP_ID ? std::string("Launchpad") : name;
+    };
+    m_launchpadItem->onClicked = [this]{
+        GetShelf()->toggleLaunchpad(screen() ? screen()->props().name : std::string());
+    };
+    // No onDragStarted: it can't be moved or removed. Its icon and name can be changed
+    m_launchpadItem->onContextMenu = [this](const CZPointerButtonEvent &e){
+        openMenu(*m_launchpadItem, e, [this](Dock &dock){
+            dock.addMenuAction("Open Launchpad", [this]{
+                GetShelf()->toggleLaunchpad(screen() ? screen()->props().name : std::string());
+            });
+
+            if (GetShelf()->xdgkit && GetShelf()->xdgkit->desktopEntry(LAUNCHPAD_APP_ID))
+                dock.addMenuAction("Edit App…", []{ GetShelf()->editApp(LAUNCHPAD_APP_ID); });
+        });
+    };
+    setupItem(*m_launchpadItem);
+    m_launchpadItem->setMetrics(m_metrics);
     updateHitAreas();
 }
 

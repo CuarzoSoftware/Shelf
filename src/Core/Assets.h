@@ -84,6 +84,9 @@ public:
     /// The Desk tile's icon (the file manager's, like Finder's).
     std::shared_ptr<RImage> deskIcon() noexcept;
 
+    /// The Launchpad tile's icon.
+    std::shared_ptr<RImage> launchpadIcon() noexcept;
+
     /// Trash icon (with papers when @p full).
     std::shared_ptr<RImage> trashIcon(bool full = false) noexcept;
 

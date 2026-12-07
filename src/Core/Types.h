@@ -131,6 +131,9 @@ constexpr UInt32 DOCK_PIN_GAP_MS { 220 }; // Opening/closing the slot for a drop
 constexpr SkScalar DOCK_DRAG_THRESHOLD  { 4.f };
 // Icons sliding aside to make room for the dragged one.
 constexpr UInt32   DOCK_REORDER_MS      { 220 };
+// Launchpad's desktop entry (its dock tile takes the icon and name from it, see Edit App…).
+#define LAUNCHPAD_APP_ID "cz-launchpad"
+
 // Private MIME type of dragged dock apps (the data is the app id).
 constexpr UInt32 DOCK_DROP_FLY_MS { 320 };     // An app dropped away from the dock flying back to its slot
 constexpr UInt32 DOCK_DROP_FLY_HOLD_MS { 80 }; // Crystals holds the drag icon this long after a dock drop (its Seat/DND.cpp)
