@@ -38,7 +38,7 @@
  * replaces its translations. Restore Original removes it: the installed entry is used again
  * (only shown if there's one).
  *
- * Escape (or ⌘W) closes it without saving, Enter in a field saves.
+ * Escape (or ⌃W) closes it without saving, Enter in a field saves.
  */
 class AppEditor final : public MToplevel
 {

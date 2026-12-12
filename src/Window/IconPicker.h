@@ -44,7 +44,7 @@ struct sd_bus_message;
  * "From File…" picks a picture instead (PNG or SVG) with the desktop's file chooser (the XDG
  * desktop portal's): its path is what's chosen (the file is used where it is, not copied).
  * Choosing an icon gives its name, or, from a theme the dock doesn't use, the path of its file
- * (so it looks like it did here). Clicking selects, double clicking (or Enter, or Choose) chooses. Escape (or ⌘W) closes it.
+ * (so it looks like it did here). Clicking selects, double clicking (or Enter, or Choose) chooses. Escape (or ⌃W) closes it.
  */
 class IconPicker final : public MToplevel
 {
