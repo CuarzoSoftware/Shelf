@@ -152,11 +152,11 @@ std::shared_ptr<RImage> Assets::launchpadIcon() noexcept
     // The one chosen by the user (Edit App…, see Dock::syncLaunchpadItem()), if any
     const auto entry { GetShelf()->xdgkit ? GetShelf()->xdgkit->desktopEntry(LAUNCHPAD_APP_ID) : nullptr };
 
-    if (entry && !entry->icon.empty() && entry->icon != "appgrid")
+    if (entry && !entry->icon.empty() && entry->icon != "view-app-grid" && entry->icon != "appgrid") // appgrid: the old default
         if (auto image { appIcon(LAUNCHPAD_APP_ID) })
             return image;
 
-    return themedIcon({ "launchpad", "appgrid", "applications-all", "application-default-icon" });
+    return themedIcon({ "view-app-grid", "launchpad", "appgrid", "applications-all", "application-default-icon" });
 }
 
 float Assets::ShadowMargin() noexcept
