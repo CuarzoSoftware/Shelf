@@ -367,14 +367,21 @@ void Shelf::initDeskWatch() noexcept
     if (!bus)
         return;
 
-    // Desk appearing / disappearing...
+    // Desk appearing / disappearing, and apps owning their app ids (see onAppStarted)...
     sd_bus_match_signal_async(bus->bus(), &m_deskMatch, "org.freedesktop.DBus", "/org/freedesktop/DBus",
         "org.freedesktop.DBus", "NameOwnerChanged",
         [](sd_bus_message *m, void *data, sd_bus_error *) -> int {
             const char *name {}, *oldOwner {}, *newOwner {};
 
-            if (sd_bus_message_read(m, "sss", &name, &oldOwner, &newOwner) >= 0 && name && strcmp(name, DeskBusName) == 0)
+            if (sd_bus_message_read(m, "sss", &name, &oldOwner, &newOwner) < 0 || !name)
+                return 0;
+
+            if (strcmp(name, DeskBusName) == 0)
                 static_cast<Shelf*>(data)->setDeskRunning(newOwner && newOwner[0]);
+
+            // A well-known name taken (not a connection's unique ":1.42")
+            if (name[0] != ':' && newOwner && newOwner[0])
+                static_cast<Shelf*>(data)->onAppStarted.notify(name);
 
             return 0;
         }, nullptr, this);
@@ -712,8 +719,12 @@ std::string Shelf::appIdForWindow(const std::string &windowAppId) noexcept
 
     const auto &entries { xdgkit->desktopEntriesForWindow(windowAppId) };
 
+    // None says it's theirs: the app its process runs as, if known (e.g. a Flatpak's)
     if (entries.empty())
-        return windowAppId;
+    {
+        const std::string appId { processAppId(windowAppId) };
+        return appId.empty() ? windowAppId : appId;
+    }
 
     // Several apps may claim it (e.g. a Flatpak's entry and the user's own one): the one in the
     // dock, else the one running, else the most likely
@@ -789,6 +800,7 @@ void Shelf::pinDefaultApps() noexcept
         { "com.spotify.Client", "spotify", "spotify-client" },
         { "google-chrome", "com.google.Chrome", "google-chrome-stable" },
         { "org.gnome.Snapshot", "org.gnome.Cheese", "cheese", "org.kde.kamoso" },                                     // Camera
+        { "org.cuarzo.Retina" },                                                                                       // Pictures and PDFs
         { "org.cuarzo.Settings" },
         { "org.inkscape.Inkscape", "inkscape" },
         { "org.gnome.Calculator", "gnome-calculator", "org.kde.kcalc", "qalculate-gtk", "galculator" },               // Calculator
@@ -825,8 +837,22 @@ bool Shelf::isPinned(const std::string &appId) const noexcept
     return std::find(settings.pinnedApps.begin(), settings.pinnedApps.end(), appId) != settings.pinnedApps.end();
 }
 
-void Shelf::setPinned(const std::string &appId, bool pinned) noexcept
+void Shelf::setPinned(const std::string &id, bool pinned) noexcept
 {
+    std::string appId { id };
+
+    // Without an entry: maybe an installed app whose windows don't say so (e.g. a Flatpak's,
+    // see processAppId()). That one is pinned (it launches it), not an entry made from its windows
+    if (pinned && xdgkit && !appId.empty() && !xdgkit->desktopEntry(appId))
+        for (const App &app : m_apps)
+            if (app.appId == appId && !app.windows.empty())
+                if (auto installed { processAppId(app.windows.front()->props().appId) }; !installed.empty())
+                {
+                    Log(CZInfo, CZLN, "{} is {}: pinned as such", appId, installed);
+                    appId = installed;
+                    break;
+                }
+
     if (appId.empty() || isPinned(appId) == pinned)
         return;
 
@@ -964,10 +990,10 @@ void Shelf::OpenTrash() noexcept
 
 namespace fs = std::filesystem;
 
-std::vector<std::string> Shelf::windowCommand(const std::string &windowAppId) noexcept
+UInt32 Shelf::windowProcess(const std::string &windowAppId) noexcept
 {
     if (!m_bus || windowAppId.empty())
-        return {};
+        return 0;
 
     // Crystals knows each window's process (see its ShellBus). Briefly blocking: it answers right away
     sd_bus_message *call { nullptr }, *reply { nullptr };
@@ -985,6 +1011,47 @@ std::vector<std::string> Shelf::windowCommand(const std::string &windowAppId) no
     sd_bus_error_free(&error);
     sd_bus_message_unref(call);
     sd_bus_message_unref(reply);
+    return pid;
+}
+
+std::string Shelf::processAppId(const std::string &windowAppId) noexcept
+{
+    if (windowAppId.empty() || !xdgkit)
+        return {};
+
+    if (auto it { m_processAppIds.find(windowAppId) }; it != m_processAppIds.end())
+        return it->second;
+
+    std::string appId;
+
+    if (const UInt32 pid { windowProcess(windowAppId) })
+    {
+        // cgroup v2: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-io.jor.bugdom-1234.scope"
+        std::ifstream file { "/proc/" + std::to_string(pid) + "/cgroup" };
+        std::string line, path;
+
+        while (std::getline(file, line))
+            if (line.starts_with("0::"))
+                path = line.substr(3);
+
+        const std::string unit { path.substr(path.find_last_of('/') == std::string::npos ? 0 : path.find_last_of('/') + 1) };
+
+        if (auto id { XDGDesktopEntry::ScopeAppId(unit) }; !id.empty() && id != windowAppId && xdgkit->desktopEntry(id))
+            appId = id;
+    }
+
+    // Asked once (the same answer for its other windows)
+    m_processAppIds[windowAppId] = appId;
+
+    if (!appId.empty())
+        Log(CZInfo, CZLN, "Windows {} are {}'s (its process' unit)", windowAppId, appId);
+
+    return appId;
+}
+
+std::vector<std::string> Shelf::windowCommand(const std::string &windowAppId) noexcept
+{
+    const UInt32 pid { windowProcess(windowAppId) };
 
     if (pid == 0)
         return {};

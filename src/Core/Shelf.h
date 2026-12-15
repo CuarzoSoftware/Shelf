@@ -10,6 +10,7 @@
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/Core/CZObject.h>
 #include <CZ/Core/CZSignal.h>
+#include <unordered_map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -216,6 +217,10 @@ public:
     /// Emitted after apps(), minimized() or deskRunning() change.
     CZSignal<> onWindowsChanged;
 
+    /// A name appeared on the session bus that may be an app id: Marco and GTK apps own theirs once
+    /// started, before they show a window (e.g. one that asks for a file first): it's launched.
+    CZSignal<const std::string&> onAppStarted;
+
 private:
     void onScreenPlugged(MScreen &screen) noexcept;
     void onScreenUnplugged(MScreen &screen) noexcept;
@@ -269,6 +274,19 @@ private:
 
     /// The command line (argv) of the process of a window with app id @p windowAppId (see ownEntry()).
     std::vector<std::string> windowCommand(const std::string &windowAppId) noexcept;
+
+    /// The process of a window with app id @p windowAppId (Crystals knows it), 0 if unknown.
+    UInt32 windowProcess(const std::string &windowAppId) noexcept;
+
+    /**
+     * @brief The installed app a window with app id @p windowAppId belongs to, from its process'
+     *        systemd unit (see XDGDesktopEntry::ScopeAppId()), or an empty string.
+     *
+     * For windows that don't say which app they are: e.g. a Flatpak's (app-flatpak-io.jor.bugdom-….scope)
+     * whose windows are "Bugdom". Asked once per window app id.
+     */
+    std::string processAppId(const std::string &windowAppId) noexcept;
+    std::unordered_map<std::string, std::string> m_processAppIds; // See processAppId()
 };
 
 #endif // SHELF_H

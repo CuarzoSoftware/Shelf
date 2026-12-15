@@ -13,7 +13,7 @@
  * @code
  * [Dock]
  * PinnedApps=org.gnome.Nautilus;firefox;
- * AutoHide=true
+ * AutoHide=false
  * TileSize=48
  * @endcode
  */
@@ -32,8 +32,8 @@ public:
     /// Whether load() found no settings file (the first launch): see Shelf::pinDefaultApps().
     bool firstLaunch { false };
 
-    /// Whether the dock hides when the pointer isn't over it.
-    bool autoHide { true };
+    /// Whether the dock hides when the pointer isn't over it (not at first: the dock is shown).
+    bool autoHide { false };
 
     /// Dock icon size (see DockMetrics), set by dragging the divider.
     Int32 tileSize { DOCK_TILE_SIZE_DEFAULT };

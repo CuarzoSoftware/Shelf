@@ -26,7 +26,7 @@ fs::path Settings::FilePath() noexcept
 void Settings::load() noexcept
 {
     pinnedApps.clear();
-    autoHide = true;
+    autoHide = false; // Shown from the first launch on
     tileSize = DOCK_TILE_SIZE_DEFAULT;
     firstLaunch = false;
 
@@ -60,7 +60,7 @@ void Settings::load() noexcept
     }
 
     if (auto it { dock->second.find("AutoHide") }; it != dock->second.end())
-        autoHide = !(it->second == "false" || it->second == "0");
+        autoHide = it->second == "true" || it->second == "1";
 
     if (auto it { dock->second.find("TileSize") }; it != dock->second.end())
     {

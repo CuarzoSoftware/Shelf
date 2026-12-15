@@ -131,6 +131,12 @@ Dock::Dock(MScreen &screen) noexcept :
     onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dropped(offer, pos); });
 
     GetShelf()->onWindowsChanged.subscribe(this, [this]{ rebuildItems(); });
+
+    // A launched app started (it may show no window yet, e.g. it asks for a file first): it lands
+    GetShelf()->onAppStarted.subscribe(this, [this](const std::string &appId){
+        if (auto it { m_bounces.find(appId) }; it != m_bounces.end() && !it->second->attention)
+            it->second->stop();
+    });
     rebuildItems();
     applyMetrics();
     updateExclusiveZone();

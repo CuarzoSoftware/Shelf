@@ -79,7 +79,8 @@ public:
     Int32 preferredTileSize() const noexcept { return m_preferredTile; }
     const DockMetrics &metrics() const noexcept { return m_metrics; }
 
-    /// Launches an app (through its desktop entry) and bounces its icon until it shows a window.
+    /// Launches an app (through its desktop entry) and bounces its icon until it shows a window or
+    /// owns its app id on the session bus (see Shelf::onAppStarted).
     /// On the graphics card @p gpu (see XDGGPU), if given.
     void launchApp(const std::string &appId, const CZ::XDGGPU *gpu = nullptr) noexcept;
 
