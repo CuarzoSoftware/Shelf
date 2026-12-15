@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <ctime>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -51,6 +52,14 @@ public:
      * generic app icon. Never nullptr unless no generic icon could be loaded either.
      */
     std::shared_ptr<RImage> appIcon(const std::string &appId) noexcept;
+
+    /**
+     * @brief Whether today isn't the date Calendar's tile shows (see appIcon()).
+     *
+     * Its tile shows today's date, like the macOS Dock's, unless the user picked another icon for
+     * it (Edit App…). When this returns true, forgetAppIcon(CALENDAR_APP_ID) and rebuild the items.
+     */
+    bool calendarDayChanged() const noexcept;
 
     /// Its entry changed (see Shelf::entryChanged()): appIcon() loads it again.
     void forgetAppIcon(const std::string &appId) noexcept { m_appIcons.erase(appId); }
@@ -98,6 +107,14 @@ private:
 
     /// Dock icon lookup (DOCK_ICON_THEME first, at DOCK_ICON_LOAD_SIZE).
     static ABIconKey iconKey(std::vector<std::string> names, const std::string &appId = {}) noexcept;
+
+    /// Calendar's icon showing @p day's date, @p pixels wide/tall.
+    static std::shared_ptr<RImage> MakeCalendarIcon(const std::tm &day, Int32 pixels) noexcept;
+
+    // Calendar's icons, at each size (see sized()), and the day they show
+    std::weak_ptr<RImage> m_calendarIcon;
+    std::map<Int32, std::shared_ptr<RImage>> m_calendarSizes;
+    int m_calendarDay { -1 }; // tm_yday + 1000 * tm_year
 
     /// Loads @p key at DOCK_ICON_LOAD_SIZE, remembering it to load it at other sizes (see sized()).
     std::shared_ptr<RImage> load(const ABIconKey &key) noexcept;

@@ -55,6 +55,7 @@ Shelf::Shelf() noexcept
     initDeskWatch();
     initScopeWatch();
     initTrashWatch();
+    initDayWatch();
 
     marco->onScreenPlugged.subscribe(this, [this](MScreen &s){ onScreenPlugged(s); });
     marco->onScreenUnplugged.subscribe(this, [this](MScreen &s){ onScreenUnplugged(s); });
@@ -530,6 +531,21 @@ void Shelf::setAppDragging(bool dragging) noexcept
 
 /* ------------------------------------------ Trash ------------------------------------------ */
 
+void Shelf::initDayWatch() noexcept
+{
+    m_dayTimer = std::make_unique<CZTimer>();
+    m_dayTimer->setCallback([this](CZTimer *timer){
+        timer->start(30000);
+
+        if (assets.calendarDayChanged())
+        {
+            assets.forgetAppIcon(CALENDAR_APP_ID);
+            updateModel();
+        }
+    });
+    m_dayTimer->start(30000);
+}
+
 void Shelf::initTrashWatch() noexcept
 {
     m_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -804,7 +820,7 @@ void Shelf::pinDefaultApps() noexcept
         { "org.cuarzo.Settings" },
         { "org.inkscape.Inkscape", "inkscape" },
         { "org.gnome.Calculator", "gnome-calculator", "org.kde.kcalc", "qalculate-gtk", "galculator" },               // Calculator
-        { "org.gnome.Calendar", "gnome-calendar", "org.kde.merkuro.calendar", "org.kde.korganizer" },                 // Calendar
+        { "org.cuarzo.Calendar", "org.gnome.Calendar", "gnome-calendar", "org.kde.merkuro.calendar", "org.kde.korganizer" }, // Calendar
         { "org.gnome.TextEditor", "org.gnome.gedit", "gedit", "org.kde.kate", "org.kde.kwrite", "org.xfce.mousepad" }, // Text editor
         { "com.microsoft.VSCode", "code", "com.visualstudio.code", "visual-studio-code", "code-oss" },
         { "antigravity" },

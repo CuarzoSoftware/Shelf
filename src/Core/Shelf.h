@@ -10,6 +10,7 @@
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/Core/CZObject.h>
 #include <CZ/Core/CZSignal.h>
+#include <CZ/Core/CZTimer.h>
 #include <unordered_map>
 #include <memory>
 #include <string>
@@ -232,6 +233,11 @@ private:
     void refreshScopes() noexcept;
     void setScopedApps(std::vector<std::string> &&appIds) noexcept;
     void initTrashWatch() noexcept;
+
+    // Calendar's tile shows today's date: drawn again when the day changes (checked every 30 s:
+    // also right after a suspend or a clock change)
+    void initDayWatch() noexcept;
+    std::unique_ptr<CZTimer> m_dayTimer; // Made then: a CZTimer needs the CZCore (made by MApp)
     void updateTrashState() noexcept;
     void trashFiles(const std::vector<std::filesystem::path> &paths) noexcept;
     void setDeskRunning(bool running) noexcept;
