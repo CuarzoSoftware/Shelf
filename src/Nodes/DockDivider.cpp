@@ -86,8 +86,7 @@ void DockDivider::endDrag() noexcept
 
 DockDivider::Line::Line(AKNode *parent) noexcept : AKThreePatch(CZOrientation::V, parent)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setWidth(1);
 
     // A 1x3 white image: top cap, stretched middle row, bottom cap. Tinted by the node color.

@@ -6,8 +6,7 @@ DockFrame::DockFrame() noexcept : MDecorations()
 {
     // The decorations node itself draws nothing (its child does) and takes no input.
     invisibleRegion.setRect(AK_IRECT_INF);
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
 }
 
 SkIRect DockFrame::BaseMargins() noexcept
@@ -39,8 +38,7 @@ void DockFrame::setDockGeometry(Int32 height, Int32 radius) noexcept
 
 DockFrame::Patch::Patch(AKNode *parent) noexcept : AKNinePatch({}, {}, parent)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
     layout().setPosition(YGEdgeLeft, 0.f);
     layout().setPosition(YGEdgeBottom, 0.f);

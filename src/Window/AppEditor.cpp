@@ -63,12 +63,10 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     setKeyboardFocusable(true);
     setMinSize(SkISize::Make(380, 200));
 
-    const SkRegion empty;
-
     // Transparent: the background view shows the blur (or its fallback color)
     setColor(CZAdaptiveColor(0));
     setBlurMaterial(MBlurMaterial::Popover);
-    background.setInputRegion(&empty);
+    background.setPassive();
     background.setDisabledColor(AKTheme::WindowBackground);
     background.layout().setPositionType(YGPositionTypeAbsolute);
     background.layout().setPosition(YGEdgeLeft, 0.f);
@@ -85,7 +83,7 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     titleBar.layout().setPadding(YGEdgeHorizontal, 10.f);
     titleBar.layout().setGap(YGGutterColumn, 8.f);
     windowButtons.layout().setFlexShrink(0.f);
-    titleBox.setInputRegion(&empty);
+    titleBox.setPassive();
     titleBox.layout().setFlex(1.f);
     titleBox.layout().setMinWidth(0.f);
     titleBox.layout().setJustifyContent(YGJustifyCenter);
@@ -94,7 +92,7 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     title.setTextColor(AKTheme::WindowFrameText);
     title.setTruncates(true);
     title.layout().setFlexShrink(1.f);
-    titleSpacer.setInputRegion(&empty);
+    titleSpacer.setPassive();
     titleSpacer.layout().setFlexShrink(0.f);
     titleSpacer.layout().setWidth(3 * AKTheme::WindowButtonSize.width() + 2 * AKTheme::WindowButtonGap);
 
@@ -108,7 +106,7 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     header.layout().setAlignItems(YGAlignCenter);
     header.layout().setGap(YGGutterColumn, 12.f);
     header.layout().setMargin(YGEdgeBottom, 6.f);
-    icon.setInputRegion(&empty);
+    icon.setPassive();
     icon.setSizeMode(AKImageFrame::SizeMode::Contain);
     icon.layout().setWidth(IconSize);
     icon.layout().setHeight(IconSize);
@@ -171,7 +169,7 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     buttons.layout().setAlignItems(YGAlignCenter);
     buttons.layout().setGap(YGGutterColumn, Gap);
     buttons.layout().setMargin(YGEdgeTop, 10.f);
-    buttonsSpacer.setInputRegion(&empty);
+    buttonsSpacer.setPassive();
     buttonsSpacer.layout().setFlex(1.f);
 
     save.setBackgroundColor(AKTheme::ControlAccent);

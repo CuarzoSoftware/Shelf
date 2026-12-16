@@ -3,8 +3,7 @@
 
 DockBackground::DockBackground(AKNode *parent) noexcept : MVibrancyView(parent)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     setDisabledColor(DOCK_FALLBACK_COLOR);
     updateColor();
 }

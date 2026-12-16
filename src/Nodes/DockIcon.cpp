@@ -5,9 +5,8 @@
 DockIcon::DockIcon(std::shared_ptr<RImage> image, AKNode *parent) noexcept :
     AKContainer(YGFlexDirectionColumn, false, parent)
 {
-    SkRegion empty;
-    setInputRegion(&empty);
-    frame.setInputRegion(&empty);
+    setPassive();
+    frame.setPassive();
 
     // The pre-rendered image covers the icon plus the shadow margin around it (see setShadowMargin())
     frame.setSizeMode(AKImageFrame::SizeMode::Fill);

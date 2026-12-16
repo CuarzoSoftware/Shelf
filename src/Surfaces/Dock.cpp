@@ -34,8 +34,7 @@ Dock::Dock(MScreen &screen) noexcept :
     setBlurMaterial(MBlurMaterial::Dock);
     // The empty slot for dropped .desktop files (see openPinGap()): never takes input.
     {
-        const SkRegion empty;
-        m_pinGap.setInputRegion(&empty);
+        m_pinGap.setPassive();
         m_pinGapAnim.setDuration(DOCK_PIN_GAP_MS);
         m_pinGapAnim.onUpdate.subscribe(this, [this](CZAnimation *a){
             setPinGapProgress(m_pinGapFrom + (m_pinGapTo - m_pinGapFrom) * SkScalar(CZEase::OutCubic(a->value())));
@@ -1372,7 +1371,7 @@ Dock::HoverLabel::HoverLabel() noexcept
     SkRegion empty;
     tooltip.setBlurMaterial(MBlurMaterial::Tooltip);
     tooltip.setCustomInputRegion(&empty);
-    text.setInputRegion(&empty);
+    text.setPassive();
     text.setFontSize(DOCK_LABEL_FONT_SIZE);
     text.setTextColor(AKTheme::Text);
     text.layout().setMargin(YGEdgeHorizontal, 6.f);

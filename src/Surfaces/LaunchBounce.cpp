@@ -32,7 +32,7 @@ LaunchBounce::LaunchBounce(Dock &dock, std::shared_ptr<RImage> icon) noexcept :
     // Purely visual: clicks go to the dock below.
     SkRegion empty;
     setCustomInputRegion(&empty);
-    m_icon.setInputRegion(&empty);
+    m_icon.setPassive();
     m_icon.setImage(icon);
     m_icon.layout().setWidthPercent(100.f);
     m_icon.layout().setHeightPercent(100.f);

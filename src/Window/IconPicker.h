@@ -2,6 +2,7 @@
 #define ICONPICKER_H
 
 #include <Core/Types.h>
+#include <CZ/Marco/MFileChooser.h>
 #include <CZ/Marco/Roles/MToplevel.h>
 #include <CZ/Marco/Nodes/MVibrancyView.h>
 #include <CZ/AK/Nodes/AKContainer.h>
@@ -22,9 +23,7 @@
 #include <thread>
 #include <vector>
 
-namespace CZ { class CZEventSource; class CZBus; }
-struct sd_bus_slot;
-struct sd_bus_message;
+namespace CZ { class CZEventSource; }
 
 /**
  * @brief Chooses a theme icon (AppEditor's "Choose…"): every icon of the installed themes in a
@@ -113,14 +112,8 @@ private:
     void accept() noexcept;
     void close() noexcept;
 
-    // The file chooser (org.freedesktop.portal.FileChooser.OpenFile)
     void chooseFile() noexcept;
-    void fileResponse(sd_bus_message *m) noexcept;
-    void endFileRequest() noexcept;
-    std::shared_ptr<CZBus> m_bus;
-    sd_bus_slot *m_fileCall {}, *m_fileResponse {};
-    std::string m_fileRequest; // The request's object path, once known
-    bool m_choosingFile { false };
+    MFileChooser m_fileChooser; // "From File…"
 
     std::function<void(const std::string&)> m_chosen;
     std::string m_selected, m_selectedTheme; // Its name and theme (kept while filtering; the theme only with All Themes)

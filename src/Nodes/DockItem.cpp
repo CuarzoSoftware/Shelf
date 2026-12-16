@@ -24,25 +24,23 @@ DockItem::DockItem(std::shared_ptr<RImage> image, AKNode *parent) noexcept :
         [this](CZAnimation *a) { setSlideOffset(m_slideFrom * (1.f - SkScalar(CZEase::OutCubic(a->value())))); },
         [this](CZAnimation *) { setSlideOffset(0.f); })
 {
-    SkRegion empty;
-
     icon.setImage(image);
-    icon.setInputRegion(&empty);
+    icon.setPassive();
     icon.layout().setWidthPercent(100.f);
     icon.layout().setHeightPercent(100.f);
 
-    badge.setInputRegion(&empty);
+    badge.setPassive();
     badge.layout().setPositionType(YGPositionTypeAbsolute);
     badge.layout().setPosition(YGEdgeRight, 0.f);
     badge.layout().setPosition(YGEdgeBottom, 0.f);
     badge.setVisible(false);
 
     // The item's input is its hit area's (see hitArea)
-    setInputRegion(&empty);
+    setPassive();
     hitArea.layout().setPositionType(YGPositionTypeAbsolute);
     setHitExtents(0, 0, 0, 0);
 
-    indicator.setInputRegion(&empty);
+    indicator.setPassive();
     indicator.layout().setPositionType(YGPositionTypeAbsolute);
     indicator.setVisible(false);
     indicator.onColorSchemeChanged.subscribe(this, [this](CZColorScheme){ updateIndicatorColor(); });
