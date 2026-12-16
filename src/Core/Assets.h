@@ -68,21 +68,16 @@ public:
     std::shared_ptr<RImage> windowIcon() noexcept;
 
     /**
-     * @brief @p icon with its drop shadow, pre-rendered @p pixels wide/tall (cached per icon and size).
+     * @brief @p icon with its drop shadow, in one image @p pixels wide/tall (see ABCore::shadowed()).
      *
-     * The icon (loaded again at its exact size, see sized()) is @p iconPixels wide/tall, in the
-     * middle. Themed icons are drawn with their shadow by the AssetBroker (see ABShadow): the border around it (for the shadow) is a whole number of pixels, so the icon stays
-     * on the pixel grid (sharp) when the image is drawn 1:1. See DockIcon.
+     * The icon, sharp at any size (see sized()), is @p iconPixels wide/tall, in the middle: the
+     * border around it (for the shadow) is a whole number of pixels, so the icon stays on the pixel
+     * grid when the image is drawn 1:1. See DockIcon.
      */
-    std::shared_ptr<RImage> shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 iconPixels, Int32 scale) noexcept;
+    std::shared_ptr<RImage> shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 iconPixels) noexcept;
 
-    /**
-     * @brief @p icon (loaded by this class) again, at @p pixels for a screen with scale @p scale.
-     *
-     * Rendered again from the same file at that size (through the AssetBroker: shared with other
-     * apps if the service is running). Returns @p icon itself if it's not known.
-     */
-    std::shared_ptr<RImage> sized(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 scale) noexcept;
+    /// @p icon again, at @p pixels (see ABCore::sized()): Calendar's is drawn here.
+    std::shared_ptr<RImage> sized(const std::shared_ptr<RImage> &icon, Int32 pixels) noexcept;
 
     /// For AKImageFrame::setImageProvider(): @p icon at the size it's drawn at (nullptr for nullptr).
     AKImageFrame::ImageProvider provider(std::shared_ptr<RImage> icon) noexcept;
@@ -116,32 +111,12 @@ private:
     std::map<Int32, std::shared_ptr<RImage>> m_calendarSizes;
     int m_calendarDay { -1 }; // tm_yday + 1000 * tm_year
 
-    /// Loads @p key at DOCK_ICON_LOAD_SIZE, remembering it to load it at other sizes (see sized()).
-    std::shared_ptr<RImage> load(const ABIconKey &key) noexcept;
-
     using Key = std::tuple<Int32, CZColorScheme, Int32, Int32, Int32, Int32, Int32, Int32>;
     std::map<Key, DockFrame> m_dockFrames;
     std::shared_ptr<RImage> m_dividerImage;
     std::shared_ptr<ABCore> m_ab;
     std::unordered_map<std::string, std::shared_ptr<RImage>> m_icons;    // By icon names
     std::unordered_map<std::string, std::shared_ptr<RImage>> m_appIcons; // By app id
-
-    // Where each loaded icon comes from (to load it at other sizes)
-    struct Source
-    {
-        std::weak_ptr<RImage> image;
-        ABIconKey key;
-    };
-
-    std::unordered_map<const RImage*, Source> m_sources;
-
-    struct Shadowed
-    {
-        std::weak_ptr<RImage> icon;
-        std::shared_ptr<RImage> image;
-    };
-
-    std::map<std::tuple<const RImage*, Int32, Int32, Int32>, Shadowed> m_shadowed; // By icon, size, icon size and scale
 };
 
 #endif // ASSETS_H

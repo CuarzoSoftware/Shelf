@@ -3,20 +3,18 @@
 
 #include <Core/Types.h>
 #include <Nodes/DockIcon.h>
-#include <CZ/Marco/Roles/MSubsurface.h>
+#include <CZ/Marco/Roles/MFlyingSurface.h>
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/Core/CZWeak.h>
-#include <functional>
 #include <string>
 
 /**
  * @brief An app dropped away from the dock flying from the pointer back into its slot.
  *
  * A subsurface of the dock (it may be anywhere on the screen) with a copy of the icon. The item's
- * own icon stays hidden until it lands; then onFinished is invoked (from a later event loop
- * iteration, so the owner may destroy it there).
+ * own icon stays hidden until it lands; then onFinished is invoked.
  */
-class DropFly final : public MSubsurface
+class DropFly final : public MFlyingSurface
 {
 public:
     /// @p from: the icon rect where it was dropped, in dock surface coordinates.
@@ -28,8 +26,6 @@ public:
     /// The item it lands on (may change when the dock rebuilds its items).
     void setItem(DockItem *item) noexcept;
 
-    std::function<void()> onFinished;
-
 private:
     void update(Float64 t) noexcept;
 
@@ -40,7 +36,6 @@ private:
     CZWeak<DockItem> m_item;
     CZLinearAnimation m_anim;
     bool m_started { false };
-    bool m_finished { false };
 
     // Started once the subsurface is on screen (its first frame callback), so the whole flight is
     // seen. Falls back to a timer in case no frame comes.

@@ -26,7 +26,7 @@ void DockIcon::setImage(std::shared_ptr<RImage> image) noexcept
     // the icon (in pixels, both whole numbers)
     if (image)
         frame.setImageProvider([this, image](Int32 pixels, Int32 scale){
-            return GetShelf()->assets.shadowedIcon(image, pixels, pixels - 2 * m_margin * scale, scale);
+            return GetShelf()->assets.shadowedIcon(image, pixels, pixels - 2 * m_margin * scale);
         });
     else
         frame.setImage(nullptr);

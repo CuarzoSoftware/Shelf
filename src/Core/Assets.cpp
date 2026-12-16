@@ -53,31 +53,10 @@ ABIconKey Assets::iconKey(std::vector<std::string> names, const std::string &app
     return key;
 }
 
-std::shared_ptr<RImage> Assets::load(const ABIconKey &key) noexcept
+std::shared_ptr<RImage> Assets::sized(const std::shared_ptr<RImage> &icon, Int32 pixels) noexcept
 {
-    if (!m_ab)
-        return {};
-
-    auto image { m_ab->icon(key, { DOCK_ICON_LOAD_SIZE, DOCK_ICON_LOAD_SIZE }) };
-
-    if (image)
-    {
-        std::erase_if(m_sources, [](const auto &pair){ return pair.second.image.expired(); });
-        m_sources[image.get()] = { image, key };
-    }
-
-    return image;
-}
-
-std::shared_ptr<RImage> Assets::sized(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 scale) noexcept
-{
-    CZ_UNUSED(scale) // pixels are already physical: the same artwork for every scale
-
-    if (!icon)
-        return icon;
-
     // Calendar's: drawn again at that size
-    if (icon == m_calendarIcon.lock())
+    if (icon && icon == m_calendarIcon.lock())
     {
         pixels = std::max(1, pixels);
         auto &image { m_calendarSizes[pixels] };
@@ -93,19 +72,7 @@ std::shared_ptr<RImage> Assets::sized(const std::shared_ptr<RImage> &icon, Int32
         return image ? image : icon;
     }
 
-    if (!m_ab)
-        return icon;
-
-    auto src { m_sources.find(icon.get()) };
-
-    if (src == m_sources.end() || src->second.image.expired())
-        return icon;
-
-    // Same lookup (so an SVG is rendered again from the same file: other sizes of a theme may be
-    // different artwork, e.g. padded for panels), fitted in the new size. Shared and cached by the
-    // ABCore (and the service).
-    auto image { m_ab->icon(src->second.key, { std::max(1, pixels), std::max(1, pixels) }) };
-    return image ? image : icon;
+    return m_ab ? m_ab->sized(icon, pixels) : icon;
 }
 
 AKImageFrame::ImageProvider Assets::provider(std::shared_ptr<RImage> icon) noexcept
@@ -113,7 +80,7 @@ AKImageFrame::ImageProvider Assets::provider(std::shared_ptr<RImage> icon) noexc
     if (!icon)
         return nullptr;
 
-    return [this, icon](Int32 pixels, Int32 scale){ return sized(icon, pixels, scale); };
+    return [this, icon](Int32 pixels, Int32){ return sized(icon, pixels); };
 }
 
 std::shared_ptr<RImage> Assets::themedIcon(const std::vector<std::string> &names) noexcept
@@ -127,7 +94,7 @@ std::shared_ptr<RImage> Assets::themedIcon(const std::vector<std::string> &names
         return it->second;
 
     // One lookup with fallbacks (cached, including misses)
-    auto image { load(iconKey(names)) };
+    auto image { m_ab ? m_ab->icon(iconKey(names)) : nullptr };
     m_icons[cacheKey] = image;
     return image;
 }
@@ -172,7 +139,7 @@ std::shared_ptr<RImage> Assets::appIcon(const std::string &appId) noexcept
     names.emplace_back("application-default-icon");
     names.emplace_back("application-x-executable");
 
-    auto image { load(iconKey(std::move(names), entry ? std::string {} : appId)) };
+    auto image { m_ab ? m_ab->icon(iconKey(std::move(names), entry ? std::string {} : appId)) : nullptr };
 
     if (!image)
         Log(CZWarning, CZLN, "No icon found for app id '{}'", appId);
@@ -294,65 +261,19 @@ float Assets::ShadowMargin() noexcept
     return DOCK_ICON_SHADOW_RADIUS / SkScalar(DOCK_TILE_SIZE_DEFAULT);
 }
 
-std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 iconPixels, Int32 scale) noexcept
+std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 iconPixels) noexcept
 {
-    if (!icon)
-        return {};
+    if (!icon || !m_ab)
+        return icon;
 
     pixels = std::max(pixels, 8);
     iconPixels = std::clamp(iconPixels, 1, pixels);
 
-    if (auto it { m_shadowed.find({ icon.get(), pixels, iconPixels, scale }) }; it != m_shadowed.end() && !it->second.icon.expired())
-        return it->second.image;
+    const ABShadow shadow { (pixels - iconPixels) / 2, ShadowMargin(),
+        0.f, DOCK_ICON_SHADOW_OFFSET_Y / SkScalar(DOCK_TILE_SIZE_DEFAULT), DOCK_ICON_SHADOW_COLOR };
 
-    // Themed icons: drawn with their shadow by the AssetBroker (shared with other apps if the
-    // service is running), from their file at the exact size
-    if (m_ab)
-        if (auto src { m_sources.find(icon.get()) }; src != m_sources.end() && !src->second.image.expired())
-        {
-            const ABShadow shadow { (pixels - iconPixels) / 2, ShadowMargin(),
-                0.f, DOCK_ICON_SHADOW_OFFSET_Y / SkScalar(DOCK_TILE_SIZE_DEFAULT), DOCK_ICON_SHADOW_COLOR };
-
-            if (auto image { m_ab->icon(src->second.key, { pixels, pixels }, nullptr, &shadow) })
-                return image;
-        }
-
-    std::erase_if(m_shadowed, [](const auto &pair){ return pair.second.icon.expired(); });
-
-    // Other images: drawn here. The image covers the icon plus the shadow margin on each side, in pixels (scale 1): the icon
-    // is drawn at its exact size (never resampled), at a whole pixel offset (a half pixel one would
-    // blur it, noticeable at scale 1).
-    const Int32 size { iconPixels };
-    const SkScalar margin { SkScalar((pixels - size) / 2) };
-    const SkScalar ratio { SkScalar(size) / SkScalar(DOCK_TILE_SIZE_DEFAULT) };
-    const SkScalar sigma { DOCK_ICON_SHADOW_RADIUS * ratio / 3.f };
-    const SkScalar dy { DOCK_ICON_SHADOW_OFFSET_Y * ratio };
-
-    auto source { sized(icon, size, scale)->skImage() };
-    auto surface { source ? RSurface::Make(SkISize::Make(pixels, pixels), 1, true) : nullptr };
-
-    if (!surface)
-        return icon;
-
-    {
-        auto pass { surface->beginPass(RPassCap_SkCanvas) };
-        SkCanvas *c { pass->getCanvas() };
-        c->clear(SK_ColorTRANSPARENT);
-
-        const SkScalar s { std::min(SkScalar(size) / source->width(), SkScalar(size) / source->height()) };
-        const SkRect dst { SkRect::MakeXYWH(margin + (size - source->width() * s) / 2.f, margin + (size - source->height() * s) / 2.f,
-                                            source->width() * s, source->height() * s) };
-
-        SkPaint paint;
-        paint.setAntiAlias(true);
-        paint.setImageFilter(SkImageFilters::DropShadow(0.f, dy, sigma, sigma, DOCK_ICON_SHADOW_COLOR, nullptr));
-        c->drawImageRect(source, SkRect::MakeIWH(source->width(), source->height()), dst,
-                         SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear), &paint, SkCanvas::kFast_SrcRectConstraint);
-    }
-
-    auto image { surface->image() };
-    m_shadowed[{ icon.get(), pixels, iconPixels, scale }] = { icon, image };
-    return image;
+    // Calendar's, drawn here, at its exact size
+    return m_ab->shadowed(icon == m_calendarIcon.lock() ? sized(icon, iconPixels) : icon, pixels, shadow);
 }
 
 std::shared_ptr<RImage> Assets::trashIcon(bool full) noexcept

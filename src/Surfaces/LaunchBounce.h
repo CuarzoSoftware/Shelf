@@ -3,12 +3,11 @@
 
 #include <Core/Types.h>
 #include <Nodes/DockIcon.h>
-#include <CZ/Marco/Roles/MSubsurface.h>
+#include <CZ/Marco/Roles/MFlyingSurface.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/Core/CZWeak.h>
 #include <chrono>
-#include <functional>
 
 /**
  * @brief The macOS launch feedback: the app's icon bouncing over its dock item.
@@ -17,10 +16,9 @@
  * changes, nothing is redrawn). The item's own icon is hidden meanwhile (its space is kept).
  *
  * It bounces until stop() (the app showed a window) or a timeout, always finishing the current
- * bounce so the icon lands, then onFinished is invoked (from a later event loop iteration, so the
- * owner may destroy it there).
+ * bounce so the icon lands, then onFinished is invoked.
  */
-class LaunchBounce final : public MSubsurface
+class LaunchBounce final : public MFlyingSurface
 {
 public:
     LaunchBounce(Dock &dock, std::shared_ptr<RImage> icon) noexcept;
@@ -36,11 +34,9 @@ public:
     /// Bouncing because the app wants attention (see Dock::requestAttention()), not launching.
     bool attention { false };
 
-    std::function<void()> onFinished;
-
 private:
     void updatePosition() noexcept;
-    void finish() noexcept;
+    void land() noexcept;
 
     Dock &m_dock;
     DockIcon m_icon { nullptr, this };
@@ -49,7 +45,6 @@ private:
     SkScalar m_height { 0.f };     // current offset above the item
     bool m_stopping { false };
     bool m_shown { false }; // The bouncing copy is on screen: the item's icon can be hidden
-    bool m_finished { false };
     std::chrono::steady_clock::time_point m_start;
 };
 

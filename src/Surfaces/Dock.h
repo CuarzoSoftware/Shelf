@@ -2,7 +2,7 @@
 #define DOCK_H
 
 #include <Core/Types.h>
-#include <Core/CubicBezier.h>
+#include <CZ/Core/CZCubicBezier.h>
 #include <Nodes/DockBackground.h>
 #include <Nodes/DockDivider.h>
 #include <Nodes/DockItem.h>
@@ -324,7 +324,7 @@ private:
     UInt32 m_activeLabel { 0 };
     CZTimer m_labelHideTimer;
 
-    CubicBezier m_ease { DOCK_EASE[0], DOCK_EASE[1], DOCK_EASE[2], DOCK_EASE[3] };
+    CZCubicBezier m_ease { DOCK_EASE[0], DOCK_EASE[1], DOCK_EASE[2], DOCK_EASE[3] };
     CZLinearAnimation m_slide;
     CZTimer m_showTimer;
 };

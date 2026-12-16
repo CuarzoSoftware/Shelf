@@ -6,7 +6,7 @@
 #include <cmath>
 
 DropFly::DropFly(Dock &dock, std::shared_ptr<RImage> icon, const std::string &appId, const SkIRect &from) noexcept :
-    MSubsurface(&dock),
+    MFlyingSurface(&dock),
     m_dock(dock),
     m_appId(appId),
     m_from(from),
@@ -14,24 +14,13 @@ DropFly::DropFly(Dock &dock, std::shared_ptr<RImage> icon, const std::string &ap
         [this](CZAnimation *a) { update(a->value()); },
         [this](CZAnimation *) {
             update(1.0);
-            m_finished = true;
 
             if (m_item)
                 m_item->icon.setIconOpacity(1.f);
 
-            setMapped(false);
-
-            CZTimer::OneShot(0, [self = CZWeak<DropFly>(this)](CZTimer *) {
-                if (self && self->onFinished)
-                    self->onFinished();
-            });
+            finish();
         })
 {
-    setColor(CZAdaptiveColor(0x00000000));
-
-    // Purely visual.
-    SkRegion empty;
-    setCustomInputRegion(&empty);
     m_icon.setImage(icon);
     m_icon.layout().setWidthPercent(100.f);
     m_icon.layout().setHeightPercent(100.f);
@@ -72,7 +61,7 @@ void DropFly::setItem(DockItem *item) noexcept
     m_item.reset(item);
 
     if (m_item)
-        m_item->icon.setIconOpacity(m_finished ? 1.f : 0.f);
+        m_item->icon.setIconOpacity(finished() ? 1.f : 0.f);
 }
 
 void DropFly::update(Float64 t) noexcept
@@ -83,11 +72,11 @@ void DropFly::update(Float64 t) noexcept
     if (m_item && !m_item->icon.worldRect().isEmpty())
         to = m_item->icon.worldRect();
 
+    SkRect rect { SkRect::Make(m_from) };
+    const SkRect target { SkRect::Make(to) };
     const SkScalar e { SkScalar(CZEase::OutCubic(t)) };
-    const auto lerp = [e](Int32 a, Int32 b){ return Int32(std::lround(a + (b - a) * e)); };
-
-    layout().setWidth(std::max(1, lerp(m_from.width(), to.width())));
-    layout().setHeight(std::max(1, lerp(m_from.height(), to.height())));
-    m_icon.setShadowMargin(DockIcon::MarginFor(std::max(1, lerp(m_from.width(), to.width()))));
-    setPos(lerp(m_from.x(), to.x()), lerp(m_from.y(), to.y()));
+    const auto lerp = [e](SkScalar a, SkScalar b){ return a + (b - a) * e; };
+    rect.setXYWH(lerp(rect.x(), target.x()), lerp(rect.y(), target.y()), lerp(rect.width(), target.width()), lerp(rect.height(), target.height()));
+    setRect(rect);
+    m_icon.setShadowMargin(DockIcon::MarginFor(std::max(1, Int32(std::lround(rect.width())))));
 }
