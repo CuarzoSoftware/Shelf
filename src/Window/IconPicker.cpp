@@ -107,54 +107,19 @@ void IconPicker::Cell::pointerButtonEvent(const CZPointerButtonEvent &e)
 /* ------------------------------------------- Window ------------------------------------------- */
 
 IconPicker::IconPicker(const std::string &current, std::function<void(const std::string&)> chosen) noexcept :
+    MPanelWindow("Choose Icon"),
     m_chosen(std::move(chosen)),
     m_selected(current)
 {
-    layout().setFlexDirection(YGFlexDirectionColumn);
     layout().setWidth(DefaultWidth);
     layout().setHeight(DefaultHeight);
-    setKeyboardFocusable(true);
     setMinSize(SkISize::Make(520, 300));
-    setTitle("Choose Icon");
-
-    setColor(CZAdaptiveColor(0));
-    setBlurMaterial(MBlurMaterial::Popover);
-    background.setPassive();
-    background.setDisabledColor(AKTheme::WindowBackground);
-    background.layout().setPositionType(YGPositionTypeAbsolute);
-    background.layout().setPosition(YGEdgeLeft, 0.f);
-    background.layout().setPosition(YGEdgeTop, 0.f);
-    background.layout().setWidthPercent(100.f);
-    background.layout().setHeightPercent(100.f);
-
-    /* Title bar: the window is dragged by it */
-
-    titleBar.userCaps.add(UCWindowMove);
-    titleBar.layout().setHeight(TitleBarHeight);
-    titleBar.layout().setFlexShrink(0.f);
-    titleBar.layout().setAlignItems(YGAlignCenter);
-    titleBar.layout().setPadding(YGEdgeHorizontal, 10.f);
-    titleBar.layout().setGap(YGGutterColumn, 8.f);
-    titleLeft.layout().setWidth(TitleSideWidth);
-    titleLeft.layout().setFlexShrink(0.f);
-    titleLeft.layout().setAlignItems(YGAlignCenter);
-    windowButtons.layout().setFlexShrink(0.f);
-    titleRight.layout().setWidth(TitleSideWidth);
-    titleRight.layout().setFlexShrink(0.f);
-    titleRight.layout().setAlignItems(YGAlignCenter);
-    titleRight.layout().setJustifyContent(YGJustifyFlexEnd);
+    setTitleSideWidth(TitleSideWidth); // Room for the theme
     themePopUp.layout().setMaxWidth(TitleSideWidth);
     themePopUp.layout().setFlexShrink(1.f);
     themePopUp.setItems({ "All Themes" });
     themePopUp.setEnabled(false); // Until the themes are read
     themePopUp.onSelected.subscribe(this, [this](size_t index){ selectTheme(index); });
-    titleBox.setPassive();
-    titleBox.layout().setFlex(1.f);
-    titleBox.layout().setMinWidth(0.f);
-    titleBox.layout().setJustifyContent(YGJustifyCenter);
-    title.setFontSize(13.f);
-    title.setFontStyle(Bold);
-    title.setTextColor(AKTheme::WindowFrameText);
 
     searchRow.layout().setFlexShrink(0.f);
     searchRow.layout().setPadding(YGEdgeHorizontal, 16.f);
@@ -556,13 +521,13 @@ void IconPicker::close() noexcept
 
 void IconPicker::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    MToplevel::keyboardKeyEvent(e);
+    MPanelWindow::keyboardKeyEvent(e);
 
     if (!e.isPressed)
         return;
 
     auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && (keymap->pressedKeys().contains(KEY_LEFTCTRL) || keymap->pressedKeys().contains(KEY_RIGHTCTRL)) };
+    const bool ctrl { keymap && keymap->ctrl() };
 
     if (e.code == KEY_ESC || (ctrl && e.code == KEY_W))
         close();

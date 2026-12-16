@@ -2,7 +2,7 @@
 #define APPEDITOR_H
 
 #include <Core/Types.h>
-#include <CZ/Marco/Roles/MToplevel.h>
+#include <CZ/Marco/Roles/MPanelWindow.h>
 #include <CZ/Marco/Nodes/MVibrancyView.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKWindowButtonGroup.h>
@@ -40,7 +40,7 @@
  *
  * Escape (or ⌃W) closes it without saving, Enter in a field saves.
  */
-class AppEditor final : public MToplevel
+class AppEditor final : public MPanelWindow
 {
 public:
     AppEditor(const std::string &appId, const std::filesystem::path &entry) noexcept;
@@ -48,7 +48,6 @@ public:
     const std::string &appId() const noexcept { return m_appId; }
 
     static constexpr Int32 Width            { 480 };
-    static constexpr Int32 TitleBarHeight   { 28 };
     static constexpr SkScalar Padding       { 20.f };
     static constexpr SkScalar LabelWidth    { 96.f };
     static constexpr SkScalar Gap           { 8.f };
@@ -70,15 +69,6 @@ public:
         AKTextInput value { "value", this };
         AKIconButton remove { "remove", 18, this };
     };
-
-    MVibrancyView background { this };
-
-    /* Title bar */
-    AKContainer titleBar { YGFlexDirectionRow, false, this };
-    AKWindowButtonGroup windowButtons { &titleBar };
-    AKContainer titleBox { YGFlexDirectionRow, false, &titleBar };
-    AKText title { "", &titleBox };
-    AKContainer titleSpacer { YGFlexDirectionRow, false, &titleBar };
 
     AKContainer body { YGFlexDirectionColumn, false, this };
 

@@ -3,7 +3,7 @@
 
 #include <Core/Types.h>
 #include <CZ/Marco/MFileChooser.h>
-#include <CZ/Marco/Roles/MToplevel.h>
+#include <CZ/Marco/Roles/MPanelWindow.h>
 #include <CZ/Marco/Nodes/MVibrancyView.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKWindowButtonGroup.h>
@@ -45,7 +45,7 @@ namespace CZ { class CZEventSource; }
  * Choosing an icon gives its name, or, from a theme the dock doesn't use, the path of its file
  * (so it looks like it did here). Clicking selects, double clicking (or Enter, or Choose) chooses. Escape (or ⌃W) closes it.
  */
-class IconPicker final : public MToplevel
+class IconPicker final : public MPanelWindow
 {
 public:
     /// @p chosen gets the icon name chosen (once), then it unmaps itself: its owner destroys it later.
@@ -55,7 +55,6 @@ public:
     static constexpr Int32 DefaultWidth     { 640 };
     static constexpr SkScalar TitleSideWidth { 180.f };
     static constexpr Int32 DefaultHeight    { 520 };
-    static constexpr Int32 TitleBarHeight   { 28 };
     static constexpr SkScalar CellWidth     { 92.f };
     static constexpr SkScalar CellHeight    { 96.f };
     static constexpr SkScalar IconSize      { 40.f };
@@ -74,16 +73,7 @@ public:
         AKText themeLabel { "", this }; ///< All Themes: whose it is
     };
 
-    MVibrancyView background { this };
-
-    /* Title bar */
-    AKContainer titleBar { YGFlexDirectionRow, false, this };
-    AKContainer titleLeft { YGFlexDirectionRow, false, &titleBar };  ///< As wide as titleRight: the title stays centered
-    AKWindowButtonGroup windowButtons { &titleLeft };
-    AKContainer titleBox { YGFlexDirectionRow, false, &titleBar };
-    AKText title { "Choose Icon", &titleBox };
-    AKContainer titleRight { YGFlexDirectionRow, false, &titleBar };
-    MPopUpButton themePopUp { {}, &titleRight };
+    MPopUpButton themePopUp { {}, &titleTrailing };
 
     AKContainer searchRow { YGFlexDirectionRow, false, this };
     AKSearchField search { "Search Icons", &searchRow };

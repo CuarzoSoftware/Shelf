@@ -58,43 +58,8 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     m_appId(appId),
     m_entry(entry)
 {
-    layout().setFlexDirection(YGFlexDirectionColumn);
     layout().setWidth(Width);
-    setKeyboardFocusable(true);
     setMinSize(SkISize::Make(380, 200));
-
-    // Transparent: the background view shows the blur (or its fallback color)
-    setColor(CZAdaptiveColor(0));
-    setBlurMaterial(MBlurMaterial::Popover);
-    background.setPassive();
-    background.setDisabledColor(AKTheme::WindowBackground);
-    background.layout().setPositionType(YGPositionTypeAbsolute);
-    background.layout().setPosition(YGEdgeLeft, 0.f);
-    background.layout().setPosition(YGEdgeTop, 0.f);
-    background.layout().setWidthPercent(100.f);
-    background.layout().setHeightPercent(100.f);
-
-    /* Title bar: the window is dragged by it */
-
-    titleBar.userCaps.add(UCWindowMove);
-    titleBar.layout().setHeight(TitleBarHeight);
-    titleBar.layout().setFlexShrink(0.f);
-    titleBar.layout().setAlignItems(YGAlignCenter);
-    titleBar.layout().setPadding(YGEdgeHorizontal, 10.f);
-    titleBar.layout().setGap(YGGutterColumn, 8.f);
-    windowButtons.layout().setFlexShrink(0.f);
-    titleBox.setPassive();
-    titleBox.layout().setFlex(1.f);
-    titleBox.layout().setMinWidth(0.f);
-    titleBox.layout().setJustifyContent(YGJustifyCenter);
-    title.setFontSize(13.f);
-    title.setFontStyle(Bold);
-    title.setTextColor(AKTheme::WindowFrameText);
-    title.setTruncates(true);
-    title.layout().setFlexShrink(1.f);
-    titleSpacer.setPassive();
-    titleSpacer.layout().setFlexShrink(0.f);
-    titleSpacer.layout().setWidth(3 * AKTheme::WindowButtonSize.width() + 2 * AKTheme::WindowButtonGap);
 
     body.layout().setPadding(YGEdgeHorizontal, Padding);
     body.layout().setPadding(YGEdgeTop, 6.f);
@@ -120,7 +85,8 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     headerName.setTruncates(true);
     headerFile.setFontSize(11.f);
     headerFile.setTextColor(AKTheme::SecondaryLabel);
-    headerFile.setTruncates(true);
+    headerFile.setWraps(true); // As wide as the window lets it
+    headerFile.setMaxLines(1);
     headerFile.setText(ShownPath(m_entry));
 
     for (AKTextInput *field : { &name, &comment, &iconName, &command, &windowId })
@@ -231,8 +197,7 @@ void AppEditor::load() noexcept
         addVariableRowFor(variable, value);
 
     headerName.setText(m_loadedName.empty() ? m_appId : m_loadedName);
-    setTitle("Edit " + (m_loadedName.empty() ? m_appId : m_loadedName));
-    title.setText("Edit " + (m_loadedName.empty() ? m_appId : m_loadedName));
+    setPanelTitle("Edit " + (m_loadedName.empty() ? m_appId : m_loadedName));
     updateIcon();
     updateSave();
 }
@@ -340,13 +305,13 @@ void AppEditor::close() noexcept
 
 void AppEditor::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
 {
-    MToplevel::keyboardKeyEvent(e);
+    MPanelWindow::keyboardKeyEvent(e);
 
     if (!e.isPressed)
         return;
 
     auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && (keymap->pressedKeys().contains(KEY_LEFTCTRL) || keymap->pressedKeys().contains(KEY_RIGHTCTRL)) };
+    const bool ctrl { keymap && keymap->ctrl() };
 
     if (e.code == KEY_ESC || (ctrl && e.code == KEY_W))
         close();
