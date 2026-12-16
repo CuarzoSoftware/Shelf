@@ -31,3 +31,13 @@ executable(
         cz_asset_broker_dep
     ],
     install : true)
+
+# The systemd user service (see data/cz-shelf.service.in)
+service_conf = configuration_data()
+service_conf.set('BINDIR', get_option('prefix') / get_option('bindir'))
+
+configure_file(
+    input : 'data/cz-shelf.service.in',
+    output : 'cz-shelf.service',
+    configuration : service_conf,
+    install_dir : get_option('prefix') / 'lib' / 'systemd' / 'user')
