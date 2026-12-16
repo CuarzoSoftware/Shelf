@@ -138,9 +138,7 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
     buttonsSpacer.setPassive();
     buttonsSpacer.layout().setFlex(1.f);
 
-    save.setBackgroundColor(AKTheme::ControlAccent);
-    save.setContentColor(AKTheme::White);
-    save.setAutoContentColor(false);
+    save.setStyle(AKButton::Style::Accent);
 
     for (AKButton *button : { &restore, &cancel, &save })
     {
@@ -150,9 +148,7 @@ AppEditor::AppEditor(const std::string &appId, const fs::path &entry) noexcept :
 
     for (AKButton *button : { &restore, &cancel, &addVariable, &chooseIcon })
     {
-        button->setBackgroundColor(CZAdaptiveColor(0xFFEDEDED, 0xFF3A3A3C));
-        button->setContentColor(AKTheme::ControlText);
-        button->setAutoContentColor(false);
+        button->setStyle(AKButton::Style::Secondary);
     }
 
     // Only if there's an installed one to go back to

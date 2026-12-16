@@ -169,15 +169,11 @@ IconPicker::IconPicker(const std::string &current, std::function<void(const std:
 
     for (AKButton *button : { &fromFile, &cancel })
     {
-        button->setBackgroundColor(CZAdaptiveColor(0xFFEDEDED, 0xFF3A3A3C));
-        button->setContentColor(AKTheme::ControlText);
-        button->setAutoContentColor(false);
+        button->setStyle(AKButton::Style::Secondary);
     }
 
     fromFile.onClick.subscribe(this, [this](const auto &){ chooseFile(); });
-    choose.setBackgroundColor(AKTheme::ControlAccent);
-    choose.setContentColor(AKTheme::White);
-    choose.setAutoContentColor(false);
+    choose.setStyle(AKButton::Style::Accent);
     choose.setEnabled(false);
     cancel.onClick.subscribe(this, [this](const auto &){ close(); });
     choose.onClick.subscribe(this, [this](const auto &){ accept(); });
