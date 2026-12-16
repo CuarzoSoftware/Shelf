@@ -3,7 +3,6 @@
 #include <Core/Shelf.h>
 #include <Core/Log.h>
 #include <CZ/AK/AKTheme.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
@@ -306,8 +305,7 @@ void AppEditor::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (!e.isPressed)
         return;
 
-    auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && keymap->ctrl() };
+    const bool ctrl { CZKeymap::CtrlHeld() };
 
     if (e.code == KEY_ESC || (ctrl && e.code == KEY_W))
         close();

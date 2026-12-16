@@ -4,7 +4,6 @@
 #include <CZ/AK/AKTheme.h>
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AssetBroker/ABIconKey.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZTime.h>
 #include <CZ/Core/CZMouseSettings.h>
@@ -522,8 +521,7 @@ void IconPicker::keyboardKeyEvent(const CZKeyboardKeyEvent &e)
     if (!e.isPressed)
         return;
 
-    auto keymap { CZCore::Get()->keymap() };
-    const bool ctrl { keymap && keymap->ctrl() };
+    const bool ctrl { CZKeymap::CtrlHeld() };
 
     if (e.code == KEY_ESC || (ctrl && e.code == KEY_W))
         close();

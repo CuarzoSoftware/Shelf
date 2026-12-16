@@ -1,4 +1,5 @@
 #include <Core/Shelf.h>
+#include <CZ/Marco/MApp.h>
 #include <Core/AppEntryFile.h>
 #include <Window/AppEditor.h>
 #include <fstream>
@@ -22,6 +23,7 @@
 #include <sstream>
 #include <unistd.h>
 #include <algorithm>
+#include <optional>
 #include <cstdlib>
 #include <cstring>
 
@@ -909,9 +911,11 @@ bool Shelf::launch(const std::string &appId, const XDGGPU *gpu) noexcept
         return false;
     }
 
-    // On a graphics card chosen by the user (see Dock::buildAppMenu()), or as the app prefers
-    if (!(gpu ? entry->launch(*gpu) : entry->launch()))
-        return false;
+    // On a graphics card chosen by the user (see Dock::buildAppMenu()), or as the app prefers. It
+    // may be already running (e.g. hidden): the token lets it come forward
+    MApp::Get()->requestActivationToken([entry, gpu = gpu ? std::optional(*gpu) : std::nullopt](const std::string &token){
+        entry->launch(entry->exec, {}, gpu ? &*gpu : nullptr, token);
+    }, appId);
 
     // The user launched it: Crystals shows its first window, wherever it opens (other windows
     // appearing in other workspaces only make their icon bounce, see Crystals' Attention)
