@@ -9,6 +9,7 @@
 #include <Surfaces/LaunchBounce.h>
 #include <Surfaces/DropCatcher.h>
 #include <Surfaces/DropFly.h>
+#include <Surfaces/DockPoof.h>
 #include <CZ/Marco/Roles/MLayerSurface.h>
 #include <CZ/Marco/Roles/MTooltip.h>
 #include <CZ/Marco/Roles/MDND.h>
@@ -46,6 +47,9 @@ class Dock final : public MLayerSurface
 {
 public:
     Dock(MScreen &screen) noexcept;
+
+    /// Top-left corner of this surface on its screen (it's centered at the bottom).
+    SkPoint screenOrigin() const noexcept;
 
     /// Auto-hide (enabled by default). When disabled the dock stays shown and reserves its area.
     void setAutoHide(bool enabled) noexcept;
@@ -157,6 +161,16 @@ private:
     Int32 screenWidth() const noexcept;
     void rebuildItems() noexcept;
     void syncDeskItem() noexcept;
+
+    // The folders kept in the dock (Shelf::folders()), first past the divider
+    void syncFolderItems() noexcept;
+    void buildFolderMenu(const std::filesystem::path &folder) noexcept;
+
+    // Folders dragged from other apps (e.g. Desk), past the divider: kept in the dock where dropped
+    bool droppableFolders() const noexcept;
+    // Slot of the folders under @p pos (they're all the same size, first past the divider), up to
+    // the number of folders (one past the last), or the last one while one is being reordered
+    size_t folderSlotAt(const SkPoint &pos) const noexcept;
     void syncLaunchpadItem() noexcept;
     /// The fixed tiles before the apps: Desk's and Launchpad's.
     Int32 deskSlots() const noexcept { return (m_deskItem ? 1 : 0) + (m_launchpadItem ? 1 : 0); }
@@ -174,8 +188,6 @@ private:
     void moveDraggedItemTo(size_t index) noexcept;
     void endDrag() noexcept;
 
-    /// Top-left corner of this surface on its screen (it's centered at the bottom).
-    SkPoint screenOrigin() const noexcept;
     bool overTrash(MDNDOffer &offer, const SkPoint &pos) const noexcept;
 
     /// Files dragged from any client (not one of our apps being reordered).
@@ -211,7 +223,8 @@ private:
 
     // Pinning dropped .desktop files: an empty slot opens where the app would be pinned, like for
     // a reordered app (growing in, the other icons sliding to make room).
-    void openPinGap(size_t index) noexcept;
+    // With @p folders, among the folders instead (a dropped folder, see folderSlotAt()).
+    void openPinGap(size_t index, bool folders = false) noexcept;
     void closePinGap(bool animated) noexcept;
     void placePinGap() noexcept;
     void setPinGapProgress(SkScalar progress) noexcept;
@@ -222,6 +235,7 @@ private:
     size_t m_pinGapIndex { 0 };
     bool m_pinGapOpen { false };   // In the dock (opening, open or closing)
     bool m_pinGapHeld { false };   // Dropped: kept until the app is pinned (see dropped())
+    bool m_pinGapFolders { false }; // Among the folders (a dropped folder), not the apps
 
     // The file list of the drag over the dock (see peekFiles()).
     CZWeak<MDNDOffer> m_peekOffer;
@@ -258,6 +272,7 @@ private:
     // Running apps, minimized windows (both rebuilt from the Shelf window model) and the trash.
     std::vector<std::unique_ptr<DockItem>> m_appItems;
     std::vector<std::unique_ptr<DockItem>> m_minimizedItems;
+    std::vector<std::unique_ptr<DockItem>> m_folderItems; // In dock order
     std::unique_ptr<DockItem> m_trash;
 
     // Desk's tile (while it runs): always the first app, can't be moved (like Finder's).
@@ -272,6 +287,8 @@ private:
     std::unique_ptr<DockIcon> m_dndIcon; // With its shadow (like in the dock)
     Int32 m_dndPad { 0 };                // Shadow margin around the icon in the drag surface
     CZWeak<DockItem> m_dragItem;
+    bool m_dragFolder { false }; // A folder (m_folderItems) being reordered, not an app; m_dragAppId is FolderDragId()
+    static std::string FolderDragId(const std::filesystem::path &folder) { return "folder:" + folder.string(); }
     std::string m_dragAppId;
     size_t m_dragStartIndex { 0 };
     bool m_droppedOnDock { false };
@@ -281,6 +298,8 @@ private:
     // to its slot after a drop away from the dock.
     std::unique_ptr<DropCatcher> m_catcher;
     std::unique_ptr<DropFly> m_fly;
+    std::vector<std::unique_ptr<DockPoof>> m_poofs; // Items dragged out (onto the trash)
+    void poof(const SkPoint &center) noexcept;
     void startFly(const SkPoint &local) noexcept;
     SkPoint m_lastDragPos {};     // Latest pointer position seen during the drag (surface coordinates)
     bool m_lastDragPosValid { false };

@@ -24,6 +24,8 @@
 #include <unistd.h>
 #include <algorithm>
 #include <optional>
+#include <array>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 
@@ -52,12 +54,15 @@ Shelf::Shelf() noexcept
 
     if (settings.firstLaunch)
         pinDefaultApps();
+    else
+        pinNewCuarzoApps(); // Cuarzo apps installed since (each one once: the user may take it out)
     assets.init();
     initWindows();
     initDeskWatch();
     initScopeWatch();
     initTrashWatch();
     initDayWatch();
+    initFolders();
 
     marco->onScreenPlugged.subscribe(this, [this](MScreen &s){ onScreenPlugged(s); });
     marco->onScreenUnplugged.subscribe(this, [this](MScreen &s){ onScreenUnplugged(s); });
@@ -86,6 +91,7 @@ Shelf::~Shelf() noexcept
         sd_bus_slot_unref(m_systemdMatch);
 
     m_dropReaders.clear();
+    m_folders.clear();
     m_inotifySource.reset();
 
     if (m_inotify >= 0)
@@ -596,6 +602,8 @@ void Shelf::updateTrashState() noexcept
 
 void Shelf::trashFiles(const std::vector<std::filesystem::path> &paths) noexcept
 {
+    bool trashed { false };
+
     for (const auto &path : paths)
     {
         std::string error;
@@ -604,15 +612,21 @@ void Shelf::trashFiles(const std::vector<std::filesystem::path> &paths) noexcept
         {
         case XDGTrash::Result::Trashed:
             Log(CZInfo, CZLN, "Moved {} to the trash", path.string());
+            trashed = true;
             break;
         case XDGTrash::Result::OtherDevice:
             Spawn({ "gio", "trash", path.string() }); // Its device's own trash
+            trashed = true;
             break;
         case XDGTrash::Result::Failed:
             Log(CZError, CZLN, "Can't move {} to the trash: {}", path.string(), error);
             break;
         }
     }
+
+    // Like the macOS Dock's: paper thrown in the basket
+    if (trashed)
+        MApp::PlayInterfaceSound("trash-add");
 
     updateTrashState();
 }
@@ -805,31 +819,44 @@ void Shelf::setTileSize(Int32 tile) noexcept
             dock->setTileSize(tile);
 }
 
+// Cuarzo's apps, in dock order (see pinDefaultApps() and pinNewCuarzoApps()). Not the shell's
+// (Desk and Launchpad have fixed tiles) nor Screenshot (a shortcut, like on macOS)
+static const std::vector<const char*> CuarzoApps
+{
+    "org.cuarzo.Mail", "org.cuarzo.Retina", "org.cuarzo.Calendar", "org.cuarzo.Contacts",
+    "org.cuarzo.Reminders", "org.cuarzo.LevelsPro", "org.cuarzo.Settings"
+};
+
 void Shelf::pinDefaultApps() noexcept
 {
     if (!xdgkit)
         return;
 
-    // In dock order. Each: candidate desktop ids, the first one installed wins. No file manager:
-    // files are Desk's (its fixed tile, first in the dock)
+    // In dock order, like the macOS (Ventura) Dock's. Each: candidate desktop ids, the first one
+    // installed wins: Cuarzo's app first, so another app doing the same is never pinned next to
+    // it. No file manager: files are Desk's (its fixed tile, first in the dock)
     static const std::vector<std::vector<const char*>> defaults
     {
         { "org.mozilla.firefox", "firefox", "firefox-esr" },
-        { "com.spotify.Client", "spotify", "spotify-client" },
         { "google-chrome", "com.google.Chrome", "google-chrome-stable" },
-        { "org.gnome.Snapshot", "org.gnome.Cheese", "cheese", "org.kde.kamoso" },                                     // Camera
-        { "org.cuarzo.Retina" },                                                                                       // Pictures and PDFs
-        { "org.cuarzo.Settings" },
+        { "org.cuarzo.Mail", "org.mozilla.Thunderbird", "thunderbird", "org.gnome.Evolution", "org.gnome.Geary", "org.kde.kmail2" },   // Mail
+        { "org.cuarzo.Retina", "org.gnome.Loupe", "org.gnome.eog", "org.kde.gwenview", "org.gnome.Papers", "org.gnome.Evince" },        // Pictures and PDFs
+        { "org.gnome.Snapshot", "org.gnome.Cheese", "cheese", "org.kde.kamoso" },                                                     // Camera
+        { "org.cuarzo.Calendar", "org.gnome.Calendar", "gnome-calendar", "org.kde.merkuro.calendar", "org.kde.korganizer" },          // Calendar
+        { "org.cuarzo.Contacts", "org.gnome.Contacts", "org.kde.kaddressbook" },                                                     // Contacts
+        { "org.cuarzo.Reminders", "org.gnome.Todo", "org.gnome.Endeavour" },                                                          // Reminders
+        { "org.gnome.TextEditor", "org.gnome.gedit", "gedit", "org.kde.kate", "org.kde.kwrite", "org.xfce.mousepad" },               // Text editor
+        { "org.gnome.Calculator", "gnome-calculator", "org.kde.kcalc", "qalculate-gtk", "galculator" },                              // Calculator
+        { "com.spotify.Client", "spotify", "spotify-client" },
+        { "org.cuarzo.LevelsPro" },                                                                                                    // Music making
         { "org.inkscape.Inkscape", "inkscape" },
-        { "org.gnome.Calculator", "gnome-calculator", "org.kde.kcalc", "qalculate-gtk", "galculator" },               // Calculator
-        { "org.cuarzo.Calendar", "org.gnome.Calendar", "gnome-calendar", "org.kde.merkuro.calendar", "org.kde.korganizer" }, // Calendar
-        { "org.gnome.TextEditor", "org.gnome.gedit", "gedit", "org.kde.kate", "org.kde.kwrite", "org.xfce.mousepad" }, // Text editor
         { "com.microsoft.VSCode", "code", "com.visualstudio.code", "visual-studio-code", "code-oss" },
         { "antigravity" },
         { "org.qt-project.qtcreator", "io.qt.QtCreator", "qtcreator" },
-        { "foot", "org.gnome.Ptyxis", "org.gnome.Console", "org.gnome.Terminal", "org.kde.konsole", "kitty",           // Terminal
+        { "foot", "org.gnome.Ptyxis", "org.gnome.Console", "org.gnome.Terminal", "org.kde.konsole", "kitty",                         // Terminal
           "com.mitchellh.ghostty", "Alacritty", "org.wezfurlong.wezterm", "xfce4-terminal", "qterminal", "xterm" },
         { "com.obsproject.Studio", "obs" },
+        { "org.cuarzo.Settings" },                                                                                                     // Last, like on macOS
     };
 
     settings.pinnedApps.clear();
@@ -846,8 +873,63 @@ void Shelf::pinDefaultApps() noexcept
         }
     }
 
+    // Every Cuarzo app installed is in the dock now: offered
+    settings.offeredApps.clear();
+
+    for (const char *id : CuarzoApps)
+        if (xdgkit->desktopEntry(id))
+            settings.offeredApps.emplace_back(id);
+
     Log(CZInfo, CZLN, "First launch: {} default apps pinned", settings.pinnedApps.size());
     settings.save();
+}
+
+void Shelf::pinNewCuarzoApps() noexcept
+{
+    if (!xdgkit)
+        return;
+
+    bool changed { false };
+
+    for (size_t i = 0; i < CuarzoApps.size(); i++)
+    {
+        const std::string id { CuarzoApps[i] };
+
+        if (std::find(settings.offeredApps.begin(), settings.offeredApps.end(), id) != settings.offeredApps.end() ||
+            !xdgkit->desktopEntry(id))
+            continue;
+
+        settings.offeredApps.emplace_back(id);
+        changed = true;
+
+        if (std::find(settings.pinnedApps.begin(), settings.pinnedApps.end(), id) != settings.pinnedApps.end())
+            continue;
+
+        // After the Cuarzo app before it in CuarzoApps that is pinned, else before the next one
+        // (e.g. Settings, last), else at the end
+        auto pos { settings.pinnedApps.end() };
+
+        for (size_t j = i; j-- > 0;)
+            if (auto it { std::find(settings.pinnedApps.begin(), settings.pinnedApps.end(), CuarzoApps[j]) }; it != settings.pinnedApps.end())
+            {
+                pos = it + 1;
+                break;
+            }
+
+        if (pos == settings.pinnedApps.end())
+            for (size_t j = i + 1; j < CuarzoApps.size(); j++)
+                if (auto it { std::find(settings.pinnedApps.begin(), settings.pinnedApps.end(), CuarzoApps[j]) }; it != settings.pinnedApps.end())
+                {
+                    pos = it;
+                    break;
+                }
+
+        settings.pinnedApps.insert(pos, id);
+        Log(CZInfo, CZLN, "{} is new: pinned to the dock", id);
+    }
+
+    if (changed)
+        settings.save();
 }
 
 bool Shelf::isPinned(const std::string &appId) const noexcept
@@ -1004,6 +1086,223 @@ void Shelf::OpenTrash() noexcept
     // Not xdg-open: there's usually no x-scheme-handler/trash, so it falls back to the web browser.
     // GIO resolves trash:/// through GVfs (inode/directory), which opens the default file manager.
     Spawn({ "gio", "open", "trash:///" });
+}
+
+/* ----------------------------------------- Folders ----------------------------------------- */
+
+std::filesystem::path Shelf::userDir(const std::string &key, const std::string &fallback) const noexcept
+{
+    namespace fs = std::filesystem;
+    const fs::path home { xdgkit ? xdgkit->homeDir() : fs::path(getenv("HOME") ? getenv("HOME") : "/") };
+    fs::path configHome { home / ".config" };
+
+    if (const char *env { getenv("XDG_CONFIG_HOME") }; env && env[0] == '/')
+        configHome = env;
+
+    // user-dirs.dirs: XDG_DOWNLOAD_DIR="$HOME/Downloads"
+    const std::string prefix { "XDG_" + key + "_DIR=" };
+    std::ifstream in { configHome / "user-dirs.dirs" };
+    std::string line;
+    fs::path dir;
+
+    while (std::getline(in, line))
+    {
+        if (!line.starts_with(prefix))
+            continue;
+
+        std::string value { line.substr(prefix.size()) };
+
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+            value = value.substr(1, value.size() - 2);
+
+        if (value.starts_with("$HOME"))
+            dir = home / value.substr(value.size() > 5 && value[5] == '/' ? 6 : 5);
+        else if (!value.empty() && value.front() == '/')
+            dir = value;
+    }
+
+    // Pointing at $HOME means "disabled".
+    if (dir.empty() || dir == home)
+        dir = home / fallback;
+
+    return dir.lexically_normal();
+}
+
+void Shelf::initFolders() noexcept
+{
+    // Never set (e.g. the first launch): the Downloads folder, like the macOS Dock's
+    if (!settings.foldersSet)
+    {
+        settings.folders = { Settings::Folder { userDir("DOWNLOAD", "Downloads"), "date-added" } };
+        settings.foldersSet = true;
+        settings.save();
+    }
+
+    for (const auto &folder : settings.folders)
+        m_folders.emplace_back(std::make_unique<FolderStack>(folder.path, FolderStack::SortFromKey(folder.sortBy)));
+}
+
+void Shelf::saveFolders() noexcept
+{
+    settings.folders.clear();
+
+    for (const auto &folder : m_folders)
+        settings.folders.emplace_back(Settings::Folder { folder->path(), FolderStack::SortKey(folder->sort()) });
+
+    settings.foldersSet = true;
+    settings.save();
+}
+
+bool Shelf::addFolder(const std::filesystem::path &path, size_t index) noexcept
+{
+    std::error_code ec;
+
+    if (!std::filesystem::is_directory(path, ec))
+        return false;
+
+    std::filesystem::path normal { std::filesystem::path(path).lexically_normal() };
+
+    if (normal.filename().empty() && normal != normal.root_path())
+        normal = normal.parent_path(); // No trailing slash (as FolderStack keeps it)
+
+    std::unique_ptr<FolderStack> stack;
+
+    for (auto it = m_folders.begin(); it != m_folders.end(); it++)
+    {
+        if ((*it)->path() != normal)
+            continue;
+
+        if (size_t(it - m_folders.begin()) < index && index > 0)
+            index--;
+
+        stack = std::move(*it);
+        m_folders.erase(it);
+        break;
+    }
+
+    if (!stack)
+        stack = std::make_unique<FolderStack>(normal, FolderStack::Sort::DateAdded);
+
+    Log(CZInfo, CZLN, "Keeping the folder {} in the dock", stack->path().string());
+    m_folders.insert(m_folders.begin() + std::min(index, m_folders.size()), std::move(stack));
+    saveFolders();
+    onFoldersChanged.notify();
+    return true;
+}
+
+void Shelf::setFolderOrder(const std::vector<std::filesystem::path> &paths) noexcept
+{
+    std::vector<std::unique_ptr<FolderStack>> ordered;
+
+    for (const auto &path : paths)
+        for (auto &folder : m_folders)
+            if (folder && folder->path() == path)
+                ordered.emplace_back(std::move(folder));
+
+    for (auto &folder : m_folders)
+        if (folder)
+            ordered.emplace_back(std::move(folder));
+
+    const bool changed { !std::equal(ordered.begin(), ordered.end(), settings.folders.begin(), settings.folders.end(),
+        [](const auto &a, const Settings::Folder &b){ return a->path() == b.path; }) };
+
+    m_folders = std::move(ordered);
+
+    if (!changed)
+        return;
+
+    saveFolders();
+    onFoldersChanged.notify();
+}
+
+void Shelf::removeFolder(const std::filesystem::path &path) noexcept
+{
+    const auto count { std::erase_if(m_folders, [&path](const auto &f){ return f->path() == path; }) };
+
+    if (count == 0)
+        return;
+
+    Log(CZInfo, CZLN, "Removed the folder {} from the dock", path.string());
+    saveFolders();
+    onFoldersChanged.notify();
+}
+
+void Shelf::setFolderSort(const std::filesystem::path &path, FolderStack::Sort sort) noexcept
+{
+    for (auto &folder : m_folders)
+    {
+        if (folder->path() != path || folder->sort() == sort)
+            continue;
+
+        folder->setSort(sort);
+        saveFolders();
+        return;
+    }
+}
+
+// file:// URI of @p path, percent-encoded
+static std::string FileURI(const std::filesystem::path &path) noexcept
+{
+    static constexpr const char *hex { "0123456789ABCDEF" };
+    std::string uri { "file://" };
+
+    for (const unsigned char c : path.string())
+    {
+        if (std::isalnum(c) || std::strchr("/-._~", c))
+            uri += char(c);
+        else
+        {
+            uri += '%';
+            uri += hex[c >> 4];
+            uri += hex[c & 15];
+        }
+    }
+
+    return uri;
+}
+
+void Shelf::openFolder(const std::filesystem::path &path) noexcept
+{
+    const std::string uri { FileURI(path) };
+
+    // Desk's FileManager1 (a window for it, or its window brought up), with a token so it takes the focus
+    if (m_deskRunning && m_bus)
+    {
+        marco->requestActivationToken([uri](const std::string &token){
+            Shelf *self { GetShelf() };
+
+            if (!self || !self->m_bus)
+                return;
+
+            sd_bus_message *call {};
+            int r { sd_bus_message_new_method_call(self->m_bus->bus(), &call, DeskBusName, "/org/freedesktop/FileManager1",
+                                                   "org.freedesktop.FileManager1", "ShowFolders") };
+
+            if (r >= 0)
+                r = sd_bus_message_append_strv(call, std::array<char*, 2> { const_cast<char*>(uri.c_str()), nullptr }.data());
+
+            if (r >= 0)
+                r = sd_bus_message_append(call, "s", token.c_str());
+
+            if (r >= 0)
+                r = sd_bus_call_async(self->m_bus->bus(), nullptr, call, nullptr, nullptr, 0);
+
+            if (call)
+                sd_bus_message_unref(call);
+
+            if (r < 0)
+            {
+                Log(CZWarning, CZLN, "Can't ask Desk to open {}: {}", uri, strerror(-r));
+                Spawn({ "gio", "open", uri });
+                return;
+            }
+
+            sd_bus_flush(self->m_bus->bus());
+        }, DeskAppId);
+        return;
+    }
+
+    Spawn({ "gio", "open", uri });
 }
 
 /* ------------------------------------- Own desktop entries ------------------------------------- */

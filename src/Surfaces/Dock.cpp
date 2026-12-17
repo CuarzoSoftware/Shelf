@@ -1,9 +1,11 @@
 #include <CZ/Core/CZEase.h>
 #include <Surfaces/Dock.h>
+#include <Core/FolderStack.h>
 #include <Nodes/DockFrame.h>
 #include <Core/Log.h>
 #include <Core/Shelf.h>
 #include <Surfaces/LaunchBounce.h>
+#include <Surfaces/DockPoof.h>
 #include <CZ/Marco/Extensions/MForeignToplevel.h>
 #include <CZ/Marco/MScreen.h>
 #include <CZ/AK/AKScene.h>
@@ -108,6 +110,9 @@ Dock::Dock(MScreen &screen) noexcept :
         openMenu(*m_trash, e, [this](Dock &){ buildTrashMenu(); });
     };
 
+    GetShelf()->onFoldersChanged.subscribe(this, [this]{ syncFolderItems(); });
+    syncFolderItems();
+
 
     // Resolution, scale or rotation changes.
     screen.onPropsChanged.subscribe(this, [this](MScreen &, CZBitset<MScreen::Changes>){ fitToScreen(); });
@@ -178,10 +183,10 @@ void Dock::itemCounts(bool final, SkScalar &apps, SkScalar &others) const noexce
     // progress: the width follows them as they animate
     apps = SkScalar(m_appItems.size() + deskSlots());
 
-    if (m_pinGapOpen && !final)
-        apps += m_pinGapProgress;
+    others = 1.f + SkScalar(m_folderItems.size()); // The trash and the folders
 
-    others = 1.f; // The trash
+    if (m_pinGapOpen && !final)
+        (m_pinGapFolders ? others : apps) += m_pinGapProgress;
 
     for (const auto &item : m_minimizedItems)
         others += final ? (item->removing ? 0.f : 1.f) : item->itemScale();
@@ -249,6 +254,9 @@ void Dock::applyMetrics() noexcept
         item->setMetrics(m);
 
     m_trash->setMetrics(m);
+
+    for (auto &item : m_folderItems)
+        item->setMetrics(m);
 
     if (m_deskItem)
         m_deskItem->setMetrics(m);
@@ -735,9 +743,12 @@ void Dock::startDrag(DockItem &item, const CZPointerButtonEvent &press) noexcept
     if (reordering() || menuOpen())
         return;
 
-    auto it { std::find_if(m_appItems.begin(), m_appItems.end(), [&item](const auto &i){ return i.get() == &item; }) };
+    // An app, or a folder (moved among the folders only)
+    const bool folder { !item.folder.empty() };
+    auto &items { folder ? m_folderItems : m_appItems };
+    auto it { std::find_if(items.begin(), items.end(), [&item](const auto &i){ return i.get() == &item; }) };
 
-    if (it == m_appItems.end())
+    if (it == items.end())
         return;
 
     if (!m_dnd)
@@ -773,14 +784,14 @@ void Dock::startDrag(DockItem &item, const CZPointerButtonEvent &press) noexcept
         };
     }
 
-    const std::string &appId { item.appId };
+    const std::string appId { folder ? FolderDragId(item.folder) : item.appId };
 
     // The icon under the pointer exactly where it was grabbed, with its shadow: the drag surface
     // extends past the icon by the shadow's margin (DockIcon draws it outside its node).
     const Int32 tile { Int32(std::lround(m_metrics.tile)) };
     m_dndPad = DockIcon::MarginFor(tile);
     m_dndIcon->setShadowMargin(m_dndPad);
-    m_dndIcon->setImage(GetShelf()->assets.appIcon(appId));
+    m_dndIcon->setImage(folder ? item.icon.image() : GetShelf()->assets.appIcon(appId));
     m_dndIcon->layout().setPosition(YGEdgeLeft, m_dndPad);
     m_dndIcon->layout().setPosition(YGEdgeTop, m_dndPad);
     m_dndIcon->layout().setWidth(tile);
@@ -795,7 +806,8 @@ void Dock::startDrag(DockItem &item, const CZPointerButtonEvent &press) noexcept
 
     std::vector<std::string> mimeTypes { DOCK_APP_MIME_TYPE };
 
-    if (GetShelf()->xdgkit && GetShelf()->xdgkit->desktopEntry(appId))
+    // Not a folder's: dropped in a file manager, it would be moved there
+    if (!folder && GetShelf()->xdgkit && GetShelf()->xdgkit->desktopEntry(appId))
         mimeTypes.emplace_back("text/uri-list");
 
     m_dragAppId = appId;
@@ -804,7 +816,8 @@ void Dock::startDrag(DockItem &item, const CZPointerButtonEvent &press) noexcept
         return;
 
     m_dragItem.reset(&item);
-    m_dragStartIndex = size_t(it - m_appItems.begin());
+    m_dragFolder = folder;
+    m_dragStartIndex = size_t(it - items.begin());
     m_droppedOnDock = false;
     GetShelf()->setAppDragging(true);
 
@@ -884,7 +897,18 @@ void Dock::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
             return;
         }
 
+        // Folders past the divider: kept in the dock where dropped, a slot opening there. Copied:
+        // the source must never delete them
+        if (overOthers(pos) && droppableFolders())
+        {
+            offer.accept("text/uri-list");
+            offer.setActions(MDNDOffer::Copy, MDNDOffer::Copy);
+            openPinGap(folderSlotAt(pos), true);
+            return;
+        }
+
         closePinGap(true);
+
         offer.accept("");
         return;
     }
@@ -903,7 +927,10 @@ void Dock::dragOver(MDNDOffer &offer, const SkPoint &pos) noexcept
     m_lastDragPos = pos;
     m_lastDragPosValid = true;
 
-    moveDraggedItemTo(size_t(std::clamp(appSlotAt(pos), 0, Int32(m_appItems.size()) - 1)));
+    if (m_dragFolder)
+        moveDraggedItemTo(folderSlotAt(pos));
+    else
+        moveDraggedItemTo(size_t(std::clamp(appSlotAt(pos), 0, Int32(m_appItems.size()) - 1)));
 }
 
 Int32 Dock::appSlotAt(const SkPoint &pos) const noexcept
@@ -943,6 +970,24 @@ void Dock::sizePinGap() noexcept
 
 void Dock::placePinGap() noexcept
 {
+    // Among the folders: before the one at m_pinGapIndex, after the last one, or first past the divider
+    if (m_pinGapFolders)
+    {
+        if (m_pinGapIndex < m_folderItems.size())
+            m_pinGap.insertBefore(m_folderItems[m_pinGapIndex].get());
+        else if (!m_folderItems.empty())
+            m_pinGap.insertAfter(m_folderItems.back().get());
+        else
+            for (AKNode *child : others.children())
+                if (child != &m_pinGap)
+                {
+                    m_pinGap.insertBefore(child);
+                    break;
+                }
+
+        return;
+    }
+
     // Before the app at m_pinGapIndex, or after the last one.
     if (m_pinGapIndex < m_appItems.size())
         m_pinGap.insertBefore(m_appItems[m_pinGapIndex].get());
@@ -950,13 +995,20 @@ void Dock::placePinGap() noexcept
         m_pinGap.insertAfter(m_appItems.back().get());
 }
 
-void Dock::openPinGap(size_t index) noexcept
+void Dock::openPinGap(size_t index, bool folders) noexcept
 {
+    // Open in the other group: moved at once
+    if (m_pinGapOpen && m_pinGapFolders != folders && !m_pinGapHeld)
+        closePinGap(false);
+
+    auto &items { folders ? m_folderItems : m_appItems };
+
     if (!m_pinGapOpen)
     {
         m_pinGapOpen = true;
+        m_pinGapFolders = folders;
         m_pinGapIndex = index;
-        m_pinGap.setParent(&apps);
+        m_pinGap.setParent(folders ? &others : &apps);
         placePinGap();
         setPinGapProgress(0.f);
     }
@@ -965,18 +1017,18 @@ void Dock::openPinGap(size_t index) noexcept
         // FLIP, like moveDraggedItemTo(): the icons slide from where they were drawn.
         std::unordered_map<DockItem*, SkScalar> before;
 
-        for (auto &item : m_appItems)
+        for (auto &item : items)
             before[item.get()] = item->layout().calculatedLeft();
 
         m_pinGapIndex = index;
         placePinGap();
 
-        for (auto &i : m_appItems)
+        for (auto &i : items)
             i->slideFrom(0.f);
 
         scene().root()->layout().calculate();
 
-        for (auto &i : m_appItems)
+        for (auto &i : items)
             i->slideFrom(before[i.get()] - i->layout().calculatedLeft());
     }
 
@@ -1086,6 +1138,29 @@ void Dock::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
         // Pinned only if accepted (see dragOver()): its list was read already.
         peekFiles(offer);
 
+        if (overOthers(pos) && droppableFolders())
+        {
+            // Where the slot was opened. It stays open until the folder takes it.
+            const auto files { m_peekFiles };
+            size_t index { m_pinGapOpen && m_pinGapFolders ? m_pinGapIndex : folderSlotAt(pos) };
+            offer.finish();
+            m_pinGapHeld = m_pinGapOpen;
+            dndLeft(); // No leave event follows a drop
+
+            bool added { false };
+
+            for (const auto &file : files)
+                if (GetShelf()->addFolder(file, index))
+                {
+                    index++;
+                    added = true;
+                }
+
+            m_pinGapHeld = false;
+            closePinGap(!added); // Added: the new item is already in its place
+            return;
+        }
+
         if (overOthers(pos) || pinnableAppId().empty())
         {
             dndLeft(); // No leave event follows a drop
@@ -1124,35 +1199,37 @@ void Dock::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
 
 void Dock::moveDraggedItemTo(size_t index) noexcept
 {
-    auto cur { std::find_if(m_appItems.begin(), m_appItems.end(), [this](const auto &i){ return i.get() == m_dragItem.get(); }) };
+    // An app among the apps, or a folder among the folders
+    auto &items { m_dragFolder ? m_folderItems : m_appItems };
+    auto cur { std::find_if(items.begin(), items.end(), [this](const auto &i){ return i.get() == m_dragItem.get(); }) };
 
-    if (cur == m_appItems.end() || size_t(cur - m_appItems.begin()) == index)
+    if (cur == items.end() || size_t(cur - items.begin()) == index || index >= items.size())
         return;
 
     // FLIP: remember where every item is drawn, move the slot, then slide each item from its old
     // place to its new one.
     std::unordered_map<DockItem*, SkScalar> before;
 
-    for (auto &item : m_appItems)
+    for (auto &item : items)
         before[item.get()] = item->layout().calculatedLeft();
 
     auto dragged { std::move(*cur) };
-    m_appItems.erase(cur);
-    m_appItems.insert(m_appItems.begin() + std::ptrdiff_t(index), std::move(dragged));
+    items.erase(cur);
+    items.insert(items.begin() + std::ptrdiff_t(index), std::move(dragged));
 
-    DockItem *item { m_appItems[index].get() };
+    DockItem *item { items[index].get() };
 
-    if (index + 1 < m_appItems.size())
-        item->insertBefore(m_appItems[index + 1].get());
+    if (index + 1 < items.size())
+        item->insertBefore(items[index + 1].get());
     else if (index > 0)
-        item->insertAfter(m_appItems[index - 1].get());
+        item->insertAfter(items[index - 1].get());
 
-    for (auto &i : m_appItems)
+    for (auto &i : items)
         i->slideFrom(0.f);
 
     scene().root()->layout().calculate();
 
-    for (auto &i : m_appItems)
+    for (auto &i : items)
         if (i.get() != m_dragItem.get())
             i->slideFrom(before[i.get()] - i->layout().calculatedLeft());
 
@@ -1213,7 +1290,7 @@ void Dock::startFly(const SkPoint &local) noexcept
     const SkIPoint hotspot { m_dnd ? m_dnd->hotspot() - SkIPoint::Make(m_dndPad, m_dndPad) : SkIPoint::Make(tile / 2, tile / 2) };
     const SkIRect from { SkIRect::MakeXYWH(Int32(local.x()) - hotspot.x(), Int32(local.y()) - hotspot.y(), tile, tile) };
 
-    m_fly = std::make_unique<DropFly>(*this, GetShelf()->assets.appIcon(m_dragAppId), m_dragAppId, from);
+    m_fly = std::make_unique<DropFly>(*this, m_dragFolder && m_dragItem ? m_dragItem->icon.image() : GetShelf()->assets.appIcon(m_dragAppId), m_dragAppId, from);
     m_fly->setItem(m_dragItem.get());
     m_fly->onFinished = [this]{
         m_fly.reset();
@@ -1277,15 +1354,50 @@ void Dock::endDrag() noexcept
     if (!trashed && !m_droppedOnDock && !m_fly)
         startFly(m_lastDragPosValid ? m_lastDragPos : SkPoint::Make(SkRect::Make(item->icon.worldRect()).centerX(), SkRect::Make(item->icon.worldRect()).centerY()));
 
+    // Dropped on the trash: it vanishes in a puff of smoke there, like out of the macOS Dock
+    if (trashed)
+        poof(m_lastDragPosValid ? m_lastDragPos : SkPoint::Make(SkRect::Make(m_trash->icon.worldRect()).centerX(),
+                                                               SkRect::Make(m_trash->icon.worldRect()).centerY()));
+
     m_lastDragPosValid = false;
 
     // Still hidden while it flies back from where it was dropped (DropFly shows it when it lands).
     if (!m_fly || m_fly->appId() != m_dragAppId)
         item->icon.setIconOpacity(1.f);
 
+    const std::filesystem::path folder { m_dragFolder ? item->folder : std::filesystem::path() };
+    const bool wasFolder { m_dragFolder };
     m_dragItem.reset();
+    m_dragFolder = false;
     m_droppedOnDock = false;
     GetShelf()->setAppDragging(false);
+
+    // A folder: out of the dock if dropped on the trash (the folder itself stays), else in its new place
+    if (wasFolder)
+    {
+        if (trashed)
+            GetShelf()->removeFolder(folder);
+        else
+        {
+            std::vector<std::filesystem::path> order;
+
+            for (const auto &i : m_folderItems)
+                order.emplace_back(i->folder);
+
+            GetShelf()->setFolderOrder(order);
+        }
+
+        if (m_rebuildPending)
+        {
+            m_rebuildPending = false;
+            rebuildItems();
+        }
+
+        if (m_autoHide && !m_pointerInside && !m_fly)
+            hide();
+
+        return;
+    }
 
     // The new order sticks: the pinned apps in dock order, including the dragged one (dropping a
     // running app in place keeps it in the dock, like macOS).
@@ -1309,6 +1421,14 @@ void Dock::endDrag() noexcept
     // An auto-hiding dock stays up until the app lands (the flight is drawn relative to it).
     if (m_autoHide && !m_pointerInside && !m_fly)
         hide();
+}
+
+void Dock::poof(const SkPoint &center) noexcept
+{
+    auto puff { std::make_unique<DockPoof>(*this, center, std::round(m_metrics.tile * 1.5f)) };
+    DockPoof *raw { puff.get() };
+    puff->onFinished = [this, raw]{ std::erase_if(m_poofs, [raw](const auto &p){ return p.get() == raw; }); };
+    m_poofs.emplace_back(std::move(puff));
 }
 
 /* -------------------------------------- Launch bounce -------------------------------------- */
@@ -1557,6 +1677,122 @@ void Dock::hideLabels() noexcept
             label->tooltip.setMapped(false);
 }
 
+/* ----------------------------------------- Folders ----------------------------------------- */
+
+void Dock::syncFolderItems() noexcept
+{
+    auto *shelf { GetShelf() };
+    const auto &folders { shelf->folders() };
+    std::vector<std::unique_ptr<DockItem>> items;
+
+    for (const auto &stack : folders)
+    {
+        FolderStack *s { stack.get() };
+        auto it { std::find_if(m_folderItems.begin(), m_folderItems.end(), [s](const auto &i){ return i->folder == s->path(); }) };
+
+        if (it != m_folderItems.end())
+        {
+            items.emplace_back(std::move(*it));
+            m_folderItems.erase(it);
+            continue;
+        }
+
+        auto item { std::make_unique<DockItem>(nullptr, &others) };
+        DockItem *i { item.get() };
+        i->icon.setImage(shelf->assets.stackIcon(*s, i->colorScheme()));
+        const std::filesystem::path path { s->path() };
+        item->folder = path;
+        item->label = [path]{
+            const std::string name { path.filename().string() };
+            return name.empty() ? path.string() : name;
+        };
+        item->onClicked = [path]{ GetShelf()->openFolder(path); };
+        item->onContextMenu = [this, i, path](const CZPointerButtonEvent &e){
+            openMenu(*i, e, [path](Dock &dock){ dock.buildFolderMenu(path); });
+        };
+        // Its items changed: drawn again (the stack outlives the item: it's gone first, see below)
+        s->onChanged.subscribe(i, [i, s]{ i->icon.setImage(GetShelf()->assets.stackIcon(*s, i->colorScheme())); });
+        i->onColorSchemeChanged.subscribe(i, [i, s](CZColorScheme scheme){ i->icon.setImage(GetShelf()->assets.stackIcon(*s, scheme)); });
+        // Moved among the folders, or out of the dock onto the trash
+        item->onDragStarted = [this, i](const CZPointerButtonEvent &press){ startDrag(*i, press); };
+        setupItem(*item);
+        item->setMetrics(m_metrics);
+        items.emplace_back(std::move(item));
+    }
+
+    // Removed ones
+    if (!m_folderItems.empty())
+    {
+        hideLabels();
+        m_folderItems.clear();
+    }
+
+    m_folderItems = std::move(items);
+
+    // First past the divider, in order (then the minimized windows and the trash)
+    for (auto it = m_folderItems.rbegin(); it != m_folderItems.rend(); it++)
+        if (others.children().empty() || others.children().front() != it->get())
+            (*it)->insertBefore(others.children().front());
+
+    updateHitAreas();
+    fitToScreen();
+}
+
+void Dock::buildFolderMenu(const std::filesystem::path &folder) noexcept
+{
+    const auto &folders { GetShelf()->folders() };
+    auto stack { std::find_if(folders.begin(), folders.end(), [&folder](const auto &f){ return f->path() == folder; }) };
+
+    if (stack == folders.end())
+        return;
+
+    // Like the macOS Dock's: the order its tile shows the items in
+    addMenuAction("Sort By", nullptr, false);
+
+    for (FolderStack::Sort sort : { FolderStack::Sort::Name, FolderStack::Sort::DateAdded, FolderStack::Sort::DateModified,
+                                    FolderStack::Sort::DateCreated, FolderStack::Sort::Kind, FolderStack::Sort::Size })
+        addMenuAction(FolderStack::SortName(sort), [folder, sort]{ GetShelf()->setFolderSort(folder, sort); })
+            .setChecked((*stack)->sort() == sort);
+
+    addMenuDivider();
+    addMenuAction("Open \u201C" + (*stack)->name() + "\u201D", [folder]{ GetShelf()->openFolder(folder); }, (*stack)->exists());
+    addMenuDivider();
+    addMenuAction("Remove from Dock", [folder]{
+        // Not while its own menu row runs (it destroys the item)
+        CZTimer::OneShot(0, [folder](CZTimer*){ GetShelf()->removeFolder(folder); });
+    });
+}
+
+bool Dock::droppableFolders() const noexcept
+{
+    if (!m_peekDone || m_peekFiles.empty())
+        return false;
+
+    std::error_code ec;
+
+    // Only folders, not kept yet
+    for (const auto &file : m_peekFiles)
+    {
+        if (!std::filesystem::is_directory(file, ec))
+            return false;
+
+        if (std::any_of(m_folderItems.begin(), m_folderItems.end(), [&file](const auto &i){ return i->folder == file.lexically_normal(); }))
+            return false;
+    }
+
+    return true;
+}
+
+size_t Dock::folderSlotAt(const SkPoint &pos) const noexcept
+{
+    // Like appSlotAt(): the slots don't move while items slide (no back and forth)
+    const DockMetrics &m { m_metrics };
+    const SkScalar start { SkScalar(others.worldRect().x()) };
+    const Int32 slot { Int32(std::floor((pos.x() - start + m.spacing * 0.5f) / SkScalar(m.tile + m.spacing))) };
+    const Int32 last { Int32(m_folderItems.size()) - (m_dragFolder ? 1 : 0) };
+    return size_t(std::clamp(slot, 0, std::max(0, last)));
+}
+
 /* -------------------------------------- Context menus -------------------------------------- */
 
 void Dock::openMenu(AKNode &item, const CZPointerButtonEvent &event, const MenuBuilder &build) noexcept
@@ -1756,6 +1992,8 @@ void Dock::buildTrashMenu() noexcept
     addMenuAction("Open", []{ Shelf::OpenTrash(); });
     addMenuDivider();
     addMenuAction("Empty Trash", [trash]{
+        MApp::PlayInterfaceSound("trash-empty"); // The shredder, like on macOS
+
         // Remove every trashed item and its .trashinfo (and expunged leftovers).
         for (const char *sub : { "files", "info", "expunged" })
         {

@@ -26,9 +26,12 @@ fs::path Settings::FilePath() noexcept
 void Settings::load() noexcept
 {
     pinnedApps.clear();
+    offeredApps.clear();
     autoHide = false; // Shown from the first launch on
     tileSize = DOCK_TILE_SIZE_DEFAULT;
     firstLaunch = false;
+    folders.clear();
+    foldersSet = false;
 
     const fs::path path { FilePath() };
     std::error_code ec;
@@ -59,6 +62,19 @@ void Settings::load() noexcept
         }
     }
 
+    if (auto it { dock->second.find("OfferedApps") }; it != dock->second.end())
+    {
+        std::string id;
+
+        for (const char c : it->second + ";")
+        {
+            if (c != ';') { id += c; continue; }
+            if (!id.empty() && std::find(offeredApps.begin(), offeredApps.end(), id) == offeredApps.end())
+                offeredApps.emplace_back(id);
+            id.clear();
+        }
+    }
+
     if (auto it { dock->second.find("AutoHide") }; it != dock->second.end())
         autoHide = it->second == "true" || it->second == "1";
 
@@ -70,7 +86,34 @@ void Settings::load() noexcept
             tileSize = DockMetrics::ClampTile(Int32(value)); // clamped to the valid range
     }
 
-    Log(CZInfo, CZLN, "Loaded {} pinned app(s) from {}", pinnedApps.size(), path.string());
+    if (auto it { dock->second.find("Folders") }; it != dock->second.end())
+    {
+        foldersSet = true;
+        const long count { std::clamp(std::strtol(it->second.c_str(), nullptr, 10), 0L, 256L) };
+
+        for (long i = 0; i < count; i++)
+        {
+            auto group { ini->find("Folder " + std::to_string(i)) };
+
+            if (group == ini->end())
+                continue;
+
+            Folder folder;
+
+            if (auto p { group->second.find("Path") }; p != group->second.end() && !p->second.empty() && p->second[0] == '/')
+                folder.path = fs::path(p->second).lexically_normal();
+            else
+                continue;
+
+            if (auto s { group->second.find("SortBy") }; s != group->second.end())
+                folder.sortBy = s->second;
+
+            if (std::none_of(folders.begin(), folders.end(), [&](const Folder &f){ return f.path == folder.path; }))
+                folders.emplace_back(std::move(folder));
+        }
+    }
+
+    Log(CZInfo, CZLN, "Loaded {} pinned app(s) and {} folder(s) from {}", pinnedApps.size(), folders.size(), path.string());
 }
 
 void Settings::save() noexcept
@@ -95,8 +138,17 @@ void Settings::save() noexcept
         for (const auto &id : pinnedApps)
             out << id << ';';
 
+        out << "\nOfferedApps=";
+
+        for (const auto &id : offeredApps)
+            out << id << ';';
+
         out << "\nAutoHide=" << (autoHide ? "true" : "false");
-        out << "\nTileSize=" << tileSize << '\n';
+        out << "\nTileSize=" << tileSize;
+        out << "\nFolders=" << folders.size() << '\n';
+
+        for (size_t i = 0; i < folders.size(); i++)
+            out << "\n[Folder " << i << "]\nPath=" << folders[i].path.string() << "\nSortBy=" << folders[i].sortBy << '\n';
     }
 
     fs::rename(tmp, path, ec);

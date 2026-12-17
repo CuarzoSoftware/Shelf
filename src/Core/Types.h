@@ -137,6 +137,8 @@ constexpr UInt32   DOCK_REORDER_MS      { 220 };
 #define CALENDAR_APP_ID "org.cuarzo.Calendar"
 
 // Private MIME type of dragged dock apps (the data is the app id).
+constexpr UInt32 DOCK_POOF_MS { 400 };        // The puff of smoke of an item dragged out of the dock (see DockPoof)
+constexpr Int32  DOCK_POOF_FRAMES { 6 };       // Its frames, shown one after the other
 constexpr UInt32 DOCK_DROP_FLY_MS { 320 };     // An app dropped away from the dock flying back to its slot
 constexpr UInt32 DOCK_DROP_FLY_HOLD_MS { 80 }; // Crystals holds the drag icon this long after a dock drop (its Seat/DND.cpp)
 #define DOCK_APP_MIME_TYPE "application/x-cz-shelf-app"

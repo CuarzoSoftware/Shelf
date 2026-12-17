@@ -10,6 +10,7 @@
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/Core/CZWeak.h>
 #include <functional>
+#include <filesystem>
 
 /**
  * @brief One dock tile: an icon, an optional badge composited on its bottom-right corner (e.g. the
@@ -68,6 +69,9 @@ public:
 
     /// App this item launches/represents (empty for minimized windows and the trash).
     std::string appId;
+
+    /// Folder this item shows and opens (folder items only, see FolderStack).
+    std::filesystem::path folder;
 
     /// Text for the hover label (app name, window title, ...). Evaluated when the label is shown.
     std::function<std::string()> label;

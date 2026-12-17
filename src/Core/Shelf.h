@@ -6,6 +6,7 @@
 #include <Core/Types.h>
 #include <Core/Assets.h>
 #include <Core/Settings.h>
+#include <Core/FolderStack.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/Core/CZObject.h>
@@ -70,6 +71,14 @@ public:
      * candidate is pinned: known desktop ids of the app itself, its Flatpak and its alternatives.
      */
     void pinDefaultApps() noexcept;
+
+    /**
+     * @brief Pins the Cuarzo apps installed that the dock never pinned before (see
+     *        Settings::offeredApps), next to the other Cuarzo apps.
+     *
+     * Each one only once: if the user takes it out of the dock, it stays out.
+     */
+    void pinNewCuarzoApps() noexcept;
 
     /**
      * @brief The app id (desktop entry id) of the app a window with app id @p windowAppId belongs to.
@@ -215,6 +224,36 @@ public:
      */
     bool pinDesktopFiles(const std::vector<std::filesystem::path> &files, size_t index) noexcept;
 
+    /// Folders kept in the dock, in dock order (see FolderStack).
+    const std::vector<std::unique_ptr<FolderStack>> &folders() const noexcept { return m_folders; }
+
+    /**
+     * @brief Keeps the folder @p path in the dock, at position @p index of the folders (moved
+     *        there if it's already in it).
+     *
+     * @return false if it isn't a folder.
+     */
+    bool addFolder(const std::filesystem::path &path, size_t index) noexcept;
+
+    /// Puts the folders in the order of @p paths (e.g. one dragged to another place). Others keep theirs, after them.
+    void setFolderOrder(const std::vector<std::filesystem::path> &paths) noexcept;
+
+    /// Takes the folder @p path out of the dock.
+    void removeFolder(const std::filesystem::path &path) noexcept;
+
+    /// Orders the items the tile of the folder @p path shows.
+    void setFolderSort(const std::filesystem::path &path, FolderStack::Sort sort) noexcept;
+
+    /// Opens the folder @p path in a Desk window (else in the default file manager).
+    void openFolder(const std::filesystem::path &path) noexcept;
+
+    /// Emitted after folders() changes (a folder added, removed or moved: not its items, see FolderStack::onChanged).
+    CZSignal<> onFoldersChanged;
+
+    /// An XDG user directory (user-dirs.dirs key without the XDG_/_DIR, e.g. "DOWNLOAD"), or
+    /// ~/@p fallback.
+    std::filesystem::path userDir(const std::string &key, const std::string &fallback) const noexcept;
+
     /// Emitted after apps(), minimized() or deskRunning() change.
     CZSignal<> onWindowsChanged;
 
@@ -233,6 +272,9 @@ private:
     void refreshScopes() noexcept;
     void setScopedApps(std::vector<std::string> &&appIds) noexcept;
     void initTrashWatch() noexcept;
+    void initFolders() noexcept;
+    void saveFolders() noexcept;
+    std::vector<std::unique_ptr<FolderStack>> m_folders;
 
     // Calendar's tile shows today's date: drawn again when the day changes (checked every 30 s:
     // also right after a suspend or a clock change)

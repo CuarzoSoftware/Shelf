@@ -94,6 +94,25 @@ public:
     /// Trash icon (with papers when @p full).
     std::shared_ptr<RImage> trashIcon(bool full = false) noexcept;
 
+    /// The icon of the folder @p path: its user directory's (e.g. folder-download), else a plain folder.
+    std::shared_ptr<RImage> folderIcon(const std::filesystem::path &path) noexcept;
+
+    /**
+     * @brief The tile of a folder kept in the dock: a rounded box showing its first items (see
+     *        FolderStack::previews()), pictures as thumbnails, anything else as its type's icon.
+     *
+     * The box is translucent (about 75% opaque): light, or dark with @p scheme Dark. The folder's
+     * own icon if it's empty or missing. Drawn again each time (call it when the folder's
+     * FolderStack::onChanged is emitted, or the color scheme changes).
+     */
+    std::shared_ptr<RImage> stackIcon(const class FolderStack &stack, CZColorScheme scheme) noexcept;
+
+    /**
+     * @brief Frame @p frame (0 .. DOCK_POOF_FRAMES - 1) of the puff of smoke (see DockPoof), @p pixels
+     *        wide and tall: a white cartoon cloud spreading out and vanishing. Cached.
+     */
+    std::shared_ptr<RImage> poofFrame(Int32 frame, Int32 pixels) noexcept;
+
     /// First themed icon found among @p names (theme icon names or absolute paths; cached,
     /// including misses), e.g. the icon typed in AppEditor.
     std::shared_ptr<RImage> themedIcon(const std::vector<std::string> &names) noexcept;
@@ -114,6 +133,7 @@ private:
     using Key = std::tuple<Int32, CZColorScheme, Int32, Int32, Int32, Int32, Int32, Int32>;
     std::map<Key, DockFrame> m_dockFrames;
     std::shared_ptr<RImage> m_dividerImage;
+    std::map<std::pair<Int32, Int32>, std::shared_ptr<RImage>> m_poofFrames; // By frame and size
     std::shared_ptr<ABCore> m_ab;
     std::unordered_map<std::string, std::shared_ptr<RImage>> m_icons;    // By icon names
     std::unordered_map<std::string, std::shared_ptr<RImage>> m_appIcons; // By app id
