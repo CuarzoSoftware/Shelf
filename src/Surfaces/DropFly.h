@@ -29,7 +29,6 @@ public:
 private:
     void update(Float64 t) noexcept;
 
-    Dock &m_dock;
     DockIcon m_icon { nullptr, this };
     std::string m_appId;
     SkIRect m_from;

@@ -20,8 +20,6 @@
 #include <algorithm>
 #include <unordered_set>
 
-static const SkFontStyle Bold { SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant };
-
 static std::string Lowercase(std::string str) noexcept
 {
     std::transform(str.begin(), str.end(), str.begin(), [](unsigned char c){ return std::tolower(c); });

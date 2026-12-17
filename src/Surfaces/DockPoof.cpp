@@ -7,12 +7,12 @@
 
 DockPoof::DockPoof(Dock &dock, const SkPoint &center, SkScalar size) noexcept :
     MFlyingSurface(&dock),
-    m_anim(DOCK_POOF_MS,
-        [this](CZAnimation *a) { place(); showFrame(Int32(std::floor(a->value() * DOCK_POOF_FRAMES))); },
-        [this](CZAnimation *) { finish(); }),
     m_dock(dock),
     m_screenCenter(center + dock.screenOrigin()),
-    m_size(size)
+    m_size(size),
+    m_anim(DOCK_POOF_MS,
+        [this](CZAnimation *a) { place(); showFrame(Int32(std::floor(a->value() * DOCK_POOF_FRAMES))); },
+        [this](CZAnimation *) { finish(); })
 {
     m_frame.layout().setWidthPercent(100.f);
     m_frame.layout().setHeightPercent(100.f);

@@ -7,7 +7,6 @@
 
 DropFly::DropFly(Dock &dock, std::shared_ptr<RImage> icon, const std::string &appId, const SkIRect &from) noexcept :
     MFlyingSurface(&dock),
-    m_dock(dock),
     m_appId(appId),
     m_from(from),
     m_anim(DOCK_DROP_FLY_MS,
