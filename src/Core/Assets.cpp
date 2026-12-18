@@ -567,7 +567,7 @@ std::shared_ptr<RImage> Assets::poofFrame(Int32 frame, Int32 pixels) noexcept
     SkPaint outline, fill;
     outline.setAntiAlias(true);
     fill.setAntiAlias(true);
-    outline.setColor(SkColorSetARGB(0x70, 0x60, 0x60, 0x68));
+    outline.setColor(SkColorSetARGB(0x30, 0x90, 0x90, 0x98)); // Faint: a hint of an edge, not a shadow
 
     const SkScalar border { std::max(1.f, size * 0.018f) };
 
@@ -599,7 +599,7 @@ std::shared_ptr<RImage> Assets::poofFrame(Int32 frame, Int32 pixels) noexcept
             }
 
             const SkPoint ends[] { { center.x() - r * 0.4f, center.y() - r * 0.5f }, { center.x() + r * 0.3f, center.y() + r } };
-            const SkColor colors[] { SkColorSetRGB(0xFF, 0xFF, 0xFF), SkColorSetRGB(0xD8, 0xDA, 0xE0) };
+            const SkColor colors[] { SkColorSetRGB(0xFF, 0xFF, 0xFF), SkColorSetRGB(0xEC, 0xEE, 0xF2) }; // Soft shading
             fill.setShader(SkGradientShader::MakeLinear(ends, colors, nullptr, 2, SkTileMode::kClamp));
             c->drawCircle(center, r, fill);
         }
