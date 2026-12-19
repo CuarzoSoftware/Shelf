@@ -1,6 +1,7 @@
 #ifndef DOCK_H
 #define DOCK_H
 
+#include <optional>
 #include <Core/Types.h>
 #include <CZ/Core/CZCubicBezier.h>
 #include <Nodes/DockBackground.h>
@@ -319,6 +320,7 @@ private:
 
     // 0 = hidden, 1 = shown
     Float64 m_progress { 0.0 };
+    std::optional<Int32> m_bottomMargin; // As last set (setProgress())
     Float64 m_from { 0.0 };
     Float64 m_to { 0.0 };
 

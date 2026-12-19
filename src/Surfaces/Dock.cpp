@@ -508,10 +508,12 @@ void Dock::updateExclusiveZone() noexcept
     // Auto-hide reserves nothing. Otherwise reserve the dock and its gap: the zone counts from the
     // anchored edge including the (negative) bottom margin, so add back the part below the screen.
     // The setting, not the fullscreen auto-hide (see setFullscreen()): the desktop's windows keep their size.
+    // Sliding down lowers the margin, which the zone counts too: add that back while hidden for a
+    // fullscreen workspace, so the area left to windows stays the same.
     if (m_autoHideSetting)
         setExclusiveZone(0);
     else
-        setExclusiveZone(Int32(std::ceil(m_metrics.height)) + DockFrame::BaseMargins().fBottom);
+        setExclusiveZone(Int32(std::ceil(m_metrics.height)) + DockFrame::BaseMargins().fBottom + shownMargin() - m_bottomMargin.value_or(shownMargin()));
 }
 
 void Dock::setAutoHide(bool enabled) noexcept
@@ -610,6 +612,12 @@ void Dock::setProgress(Float64 progress) noexcept
 
     const Int32 bottom { Int32(std::lround(hiddenMargin() + (shownMargin() - hiddenMargin()) * m_progress)) };
     setMargin(SkIRect::MakeLTRB(0, 0, 0, bottom));
+
+    if (m_bottomMargin != bottom)
+    {
+        m_bottomMargin = bottom;
+        updateExclusiveZone();
+    }
 
     // Fully hidden: nothing is drawn (and no blur requested) on the strip left on screen, which is
     // only there to catch the pointer.
