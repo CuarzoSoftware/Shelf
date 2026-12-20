@@ -276,10 +276,9 @@ private:
     void saveFolders() noexcept;
     std::vector<std::unique_ptr<FolderStack>> m_folders;
 
-    // Calendar's tile shows today's date: drawn again when the day changes (checked every 30 s:
-    // also right after a suspend or a clock change)
-    void initDayWatch() noexcept;
-    std::unique_ptr<CZTimer> m_dayTimer; // Made then: a CZTimer needs the CZCore (made by MApp)
+    // The icons apps draw themselves (e.g. Calendar's, today's date): drawn again when they change,
+    // or their plugin is added or removed (see Assets::iconPlugins())
+    void initIconPlugins() noexcept;
     void updateTrashState() noexcept;
     void trashFiles(const std::vector<std::filesystem::path> &paths) noexcept;
     void setDeskRunning(bool running) noexcept;

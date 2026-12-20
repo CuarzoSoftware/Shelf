@@ -133,8 +133,6 @@ constexpr SkScalar DOCK_DRAG_THRESHOLD  { 4.f };
 constexpr UInt32   DOCK_REORDER_MS      { 220 };
 // Launchpad's desktop entry (its dock tile takes the icon and name from it, see Edit App…).
 #define LAUNCHPAD_APP_ID "cz-launchpad"
-// Calendar (cz-calendar): its tile shows today's date, like the macOS Dock's (see Assets::appIcon()).
-#define CALENDAR_APP_ID "org.cuarzo.Calendar"
 
 // Private MIME type of dragged dock apps (the data is the app id).
 constexpr UInt32 DOCK_POOF_MS { 400 };        // The puff of smoke of an item dragged out of the dock (see DockPoof)

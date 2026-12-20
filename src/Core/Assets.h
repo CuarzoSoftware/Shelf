@@ -7,7 +7,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <ctime>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -15,7 +14,7 @@
 #include <CZ/AK/Nodes/AKImageFrame.h>
 #include <CZ/AssetBroker/ABIconKey.h>
 
-namespace CZ { class RImage; class ABCore; }
+namespace CZ { class RImage; class ABCore; class ABIconPluginManager; }
 
 /**
  * @brief Generated (and cached) images and icons shared by every dock.
@@ -48,18 +47,20 @@ public:
     /**
      * @brief The icon of the app with @p appId.
      *
-     * Uses the Icon of the app's .desktop entry, else the app id itself as an icon name, else the
-     * generic app icon. Never nullptr unless no generic icon could be loaded either.
+     * The one the app draws itself (its icon plugin, e.g. Calendar's showing today's date, see
+     * iconPlugins()) unless the user picked another one for it (Edit App…), else the Icon of the
+     * app's .desktop entry, else the app id itself as an icon name, else the generic app icon.
+     * Never nullptr unless no generic icon could be loaded either.
      */
     std::shared_ptr<RImage> appIcon(const std::string &appId) noexcept;
 
     /**
-     * @brief Whether today isn't the date Calendar's tile shows (see appIcon()).
+     * @brief The apps' icon plugins (nullptr if unavailable).
      *
-     * Its tile shows today's date, like the macOS Dock's, unless the user picked another icon for
-     * it (Edit App…). When this returns true, forgetAppIcon(CALENDAR_APP_ID) and rebuild the items.
+     * When a plugin is added or removed, or its icon changes, forgetAppIcon() and rebuild the
+     * items (see Shelf::initIconPlugins()).
      */
-    bool calendarDayChanged() const noexcept;
+    const std::shared_ptr<ABIconPluginManager> &iconPlugins() const noexcept { return m_iconPlugins; }
 
     /// Its entry changed (see Shelf::entryChanged()): appIcon() loads it again.
     void forgetAppIcon(const std::string &appId) noexcept;
@@ -76,7 +77,7 @@ public:
      */
     std::shared_ptr<RImage> shadowedIcon(const std::shared_ptr<RImage> &icon, Int32 pixels, Int32 iconPixels) noexcept;
 
-    /// @p icon again, at @p pixels (see ABCore::sized()): Calendar's is drawn here.
+    /// @p icon again, at @p pixels (see ABCore::sized()): an app's own (its plugin's) is drawn again by it.
     std::shared_ptr<RImage> sized(const std::shared_ptr<RImage> &icon, Int32 pixels) noexcept;
 
     /// For AKImageFrame::setImageProvider(): @p icon at the size it's drawn at (nullptr for nullptr).
@@ -122,13 +123,13 @@ private:
     /// Dock icon lookup (the desktop's themes, ABIconKey::DesktopThemes(), at DOCK_ICON_LOAD_SIZE).
     static ABIconKey iconKey(std::vector<std::string> names) noexcept;
 
-    /// Calendar's icon showing @p day's date, @p pixels wide/tall.
-    static std::shared_ptr<RImage> MakeCalendarIcon(const std::tm &day, Int32 pixels) noexcept;
+    /// The app whose plugin drew @p icon, empty if it isn't one of them.
+    std::string pluginAppIdOf(const std::shared_ptr<RImage> &icon) const noexcept;
 
-    // Calendar's icons, at each size (see sized()), and the day they show
-    std::weak_ptr<RImage> m_calendarIcon;
-    std::map<Int32, std::shared_ptr<RImage>> m_calendarSizes;
-    int m_calendarDay { -1 }; // tm_yday + 1000 * tm_year
+    // Icons the apps draw themselves (see appIcon()), and the app of each image they gave (drawn
+    // again by it at other sizes, see sized())
+    std::shared_ptr<ABIconPluginManager> m_iconPlugins;
+    std::unordered_map<const RImage*, std::pair<std::weak_ptr<RImage>, std::string>> m_pluginIcons;
 
     using Key = std::tuple<Int32, CZColorScheme, Int32, Int32, Int32, Int32, Int32, Int32>;
     std::map<Key, DockFrame> m_dockFrames;

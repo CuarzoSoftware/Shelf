@@ -9,9 +9,6 @@
 #include <CZ/skia/effects/SkGradientShader.h>
 #include <CZ/skia/core/SkMaskFilter.h>
 #include <CZ/skia/core/SkBlurTypes.h>
-#include <CZ/skia/core/SkFont.h>
-#include <CZ/skia/core/SkFontMetrics.h>
-#include <CZ/skia/core/SkFontMgr.h>
 #include <CZ/AK/AKApp.h>
 #include <Core/Shelf.h>
 #include <Core/FolderStack.h>
@@ -22,6 +19,8 @@
 #include <CZ/Ream/RCore.h>
 #include <CZ/Ream/RDevice.h>
 #include <CZ/AssetBroker/ABCore.h>
+#include <CZ/AssetBroker/ABIconPluginManager.h>
+#include <CZ/AssetBroker/ABUtils.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -47,6 +46,9 @@ void Assets::init() noexcept
     // Local lookups reuse Shelf's XDGKit (also used for .desktop entries)
     m_ab->setXDGKit(GetShelf()->xdgkit);
     Log(CZInfo, CZLN, "Icons from {}", m_ab->remote() ? "the asset broker service" : "this process");
+
+    // The icons apps draw themselves (e.g. Calendar's, today's date): drawn here
+    m_iconPlugins = ABIconPluginManager::GetOrMake();
 }
 
 ABIconKey Assets::iconKey(std::vector<std::string> names) noexcept
@@ -60,24 +62,28 @@ ABIconKey Assets::iconKey(std::vector<std::string> names) noexcept
 
 std::shared_ptr<RImage> Assets::sized(const std::shared_ptr<RImage> &icon, Int32 pixels) noexcept
 {
-    // Calendar's: drawn again at that size
-    if (icon && icon == m_calendarIcon.lock())
+    // An app's own: drawn again by its plugin at that size
+    if (const std::string appId { pluginAppIdOf(icon) }; !appId.empty() && m_iconPlugins)
     {
-        pixels = std::max(1, pixels);
-        auto &image { m_calendarSizes[pixels] };
-
-        if (!image)
+        if (auto image { m_iconPlugins->icon(appId, std::max(1, pixels)) })
         {
-            const std::time_t now { std::time(nullptr) };
-            std::tm day {};
-            localtime_r(&now, &day);
-            image = MakeCalendarIcon(day, pixels);
+            m_pluginIcons[image.get()] = { image, appId };
+            return image;
         }
 
-        return image ? image : icon;
+        return icon;
     }
 
     return m_ab ? m_ab->sized(icon, pixels) : icon;
+}
+
+std::string Assets::pluginAppIdOf(const std::shared_ptr<RImage> &icon) const noexcept
+{
+    if (!icon)
+        return {};
+
+    const auto it { m_pluginIcons.find(icon.get()) };
+    return it != m_pluginIcons.end() && it->second.first.lock() == icon ? it->second.second : std::string {};
 }
 
 AKImageFrame::ImageProvider Assets::provider(std::shared_ptr<RImage> icon) noexcept
@@ -109,21 +115,14 @@ std::shared_ptr<RImage> Assets::appIcon(const std::string &appId) noexcept
     if (auto it { m_appIcons.find(appId) }; it != m_appIcons.end())
         return it->second;
 
-    const auto entry { appId.empty() || !GetShelf()->xdgkit ? nullptr : GetShelf()->xdgkit->desktopEntry(appId) };
-
-    // Calendar: today's date, like the macOS Dock's, unless the user picked another icon for it
-    if (appId == CALENDAR_APP_ID && (!entry || entry->icon.empty() || entry->icon == "xfcalendar" || entry->icon == "calendar" || entry->icon == CALENDAR_APP_ID))
+    // Drawn by the app itself (e.g. Calendar's, today's date), unless the user picked another icon
+    if (m_iconPlugins && m_iconPlugins->has(appId) && !(GetShelf()->xdgkit && ABUtils::AppIconPicked(*GetShelf()->xdgkit, appId)))
     {
-        const std::time_t now { std::time(nullptr) };
-        std::tm day {};
-        localtime_r(&now, &day);
-
-        if (auto image { MakeCalendarIcon(day, DOCK_ICON_LOAD_SIZE) })
+        if (auto image { m_iconPlugins->icon(appId, DOCK_ICON_LOAD_SIZE) })
         {
-            m_calendarIcon = image;
-            m_calendarSizes.clear();
-            m_calendarSizes[DOCK_ICON_LOAD_SIZE] = image;
-            m_calendarDay = day.tm_yday + 1000 * day.tm_year;
+            // Forget the images gone meanwhile (each app keeps few)
+            std::erase_if(m_pluginIcons, [](const auto &icon){ return icon.second.first.expired(); });
+            m_pluginIcons[image.get()] = { image, appId };
             m_appIcons[appId] = image;
             return image;
         }
@@ -148,91 +147,6 @@ void Assets::forgetAppIcon(const std::string &appId) noexcept
     // The service's answer too (it notices the edit, see ABCore::forgetAppIcon())
     if (m_ab)
         m_ab->forgetAppIcon(appId);
-}
-
-bool Assets::calendarDayChanged() const noexcept
-{
-    if (m_calendarIcon.expired())
-        return false;
-
-    const std::time_t now { std::time(nullptr) };
-    std::tm day {};
-    localtime_r(&now, &day);
-    return day.tm_yday + 1000 * day.tm_year != m_calendarDay;
-}
-
-std::shared_ptr<RImage> Assets::MakeCalendarIcon(const std::tm &day, Int32 pixels) noexcept
-{
-    static constexpr const char *months[] { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
-
-    auto surface { RSurface::Make(SkISize::Make(pixels, pixels), 1, true) };
-
-    if (!surface)
-        return {};
-
-    auto pass { surface->beginPass(RPassCap_SkCanvas) };
-    SkCanvas *c { pass->getCanvas() };
-    c->clear(SK_ColorTRANSPARENT);
-
-    // The white page, the size and shape of the theme's (WhiteSur) app icons
-    const SkScalar size { SkScalar(pixels) };
-    const SkRect body { SkRect::MakeXYWH(size * 0.0625f, size * 0.0625f, size * 0.875f, size * 0.875f) };
-    const SkScalar side { body.width() };
-    const SkRRect page { SkRRect::MakeRectXY(body, side * 0.232f, side * 0.232f) };
-
-    SkPaint paint;
-    paint.setAntiAlias(true);
-
-    const SkPoint ends[] { { 0.f, body.top() }, { 0.f, body.bottom() } };
-    const SkColor colors[] { SkColorSetRGB(0xFF, 0xFF, 0xFF), SkColorSetRGB(0xEE, 0xEE, 0xEE) };
-    paint.setShader(SkGradientShader::MakeLinear(ends, colors, nullptr, 2, SkTileMode::kClamp));
-    c->drawRRect(page, paint);
-    paint.setShader(nullptr);
-
-    // Its rim
-    paint.setStroke(true);
-    paint.setStrokeWidth(std::max(1.f, side / 128.f));
-    paint.setColor(SkColorSetARGB(0x30, 0, 0, 0));
-    SkRRect rim { page };
-    rim.inset(paint.getStrokeWidth() * 0.5f, paint.getStrokeWidth() * 0.5f);
-    c->drawRRect(rim, paint);
-    paint.setStroke(false);
-
-    // The month in red, today's number below it
-    sk_sp<SkFontMgr> fonts { AKApp::Get() ? AKApp::Get()->fontManager() : nullptr };
-    // Inter (Kay's font), else the system's sans-serif (Skia's empty default face draws nothing)
-    const auto face { [&](int weight) -> sk_sp<SkTypeface> {
-        if (!fonts)
-            return nullptr;
-
-        const SkFontStyle style { weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant };
-
-        for (const char *family : { "Inter", "sans-serif" })
-            if (auto typeface { fonts->matchFamilyStyle(family, style) })
-                return typeface;
-
-        return fonts->legacyMakeTypeface(nullptr, style);
-    }};
-
-    const auto drawCentered { [&](const char *text, const SkFont &font, SkScalar baseline, SkColor color){
-        const SkScalar width { font.measureText(text, strlen(text), SkTextEncoding::kUTF8) };
-        paint.setColor(color);
-        c->drawSimpleText(text, strlen(text), SkTextEncoding::kUTF8, body.centerX() - width * 0.5f, baseline, font, paint);
-    }};
-
-    SkFont month { face(SkFontStyle::kSemiBold_Weight), side * 0.2f };
-    month.setEdging(SkFont::Edging::kAntiAlias);
-    month.setSubpixel(true);
-    drawCentered(months[std::clamp(day.tm_mon, 0, 11)], month, body.top() + side * 0.29f, SkColorSetRGB(0xF2, 0x45, 0x3A));
-
-    SkFont number { face(SkFontStyle::kLight_Weight), side * 0.56f };
-    number.setEdging(SkFont::Edging::kAntiAlias);
-    number.setSubpixel(true);
-    const std::string date { std::to_string(day.tm_mday) };
-    drawCentered(date.c_str(), number, body.top() + side * 0.84f, SkColorSetRGB(0x2C, 0x2C, 0x2E));
-
-    pass.reset();
-    return surface->image();
 }
 
 std::shared_ptr<RImage> Assets::windowIcon() noexcept
@@ -274,8 +188,8 @@ std::shared_ptr<RImage> Assets::shadowedIcon(const std::shared_ptr<RImage> &icon
     const ABShadow shadow { (pixels - iconPixels) / 2, ShadowMargin(),
         0.f, DOCK_ICON_SHADOW_OFFSET_Y / SkScalar(DOCK_TILE_SIZE_DEFAULT), DOCK_ICON_SHADOW_COLOR };
 
-    // Calendar's, drawn here, at its exact size
-    return m_ab->shadowed(icon == m_calendarIcon.lock() ? sized(icon, iconPixels) : icon, pixels, shadow);
+    // An app's own, drawn by it at its exact size
+    return m_ab->shadowed(pluginAppIdOf(icon).empty() ? icon : sized(icon, iconPixels), pixels, shadow);
 }
 
 std::shared_ptr<RImage> Assets::trashIcon(bool full) noexcept

@@ -1,4 +1,5 @@
 #include <Core/Shelf.h>
+#include <CZ/AssetBroker/ABIconPluginManager.h>
 #include <CZ/Marco/MApp.h>
 #include <Core/AppEntryFile.h>
 #include <Window/AppEditor.h>
@@ -61,7 +62,7 @@ Shelf::Shelf() noexcept
     initDeskWatch();
     initScopeWatch();
     initTrashWatch();
-    initDayWatch();
+    initIconPlugins();
     initFolders();
 
     marco->onScreenPlugged.subscribe(this, [this](MScreen &s){ onScreenPlugged(s); });
@@ -537,22 +538,23 @@ void Shelf::setAppDragging(bool dragging) noexcept
             dock->setCatcherMapped(dragging);
 }
 
-/* ------------------------------------------ Trash ------------------------------------------ */
+/* ---------------------------------------- App icons ---------------------------------------- */
 
-void Shelf::initDayWatch() noexcept
+void Shelf::initIconPlugins() noexcept
 {
-    m_dayTimer = std::make_unique<CZTimer>();
-    m_dayTimer->setCallback([this](CZTimer *timer){
-        timer->start(30000);
+    auto plugins { assets.iconPlugins() };
 
-        if (assets.calendarDayChanged())
-        {
-            assets.forgetAppIcon(CALENDAR_APP_ID);
+    if (!plugins)
+        return;
+
+    for (auto *signal : { &plugins->onPluginAdded, &plugins->onPluginRemoved, &plugins->onIconChanged })
+        signal->subscribe(this, [this](const std::string &appId){
+            assets.forgetAppIcon(appId);
             updateModel();
-        }
-    });
-    m_dayTimer->start(30000);
+        });
 }
+
+/* ------------------------------------------ Trash ------------------------------------------ */
 
 void Shelf::initTrashWatch() noexcept
 {
