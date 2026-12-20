@@ -62,7 +62,7 @@ public:
     bool calendarDayChanged() const noexcept;
 
     /// Its entry changed (see Shelf::entryChanged()): appIcon() loads it again.
-    void forgetAppIcon(const std::string &appId) noexcept { m_appIcons.erase(appId); }
+    void forgetAppIcon(const std::string &appId) noexcept;
 
     /// Generic window icon (minimized windows).
     std::shared_ptr<RImage> windowIcon() noexcept;
@@ -119,8 +119,8 @@ public:
 
 private:
 
-    /// Dock icon lookup (DOCK_ICON_THEME first, at DOCK_ICON_LOAD_SIZE).
-    static ABIconKey iconKey(std::vector<std::string> names, const std::string &appId = {}) noexcept;
+    /// Dock icon lookup (the desktop's themes, ABIconKey::DesktopThemes(), at DOCK_ICON_LOAD_SIZE).
+    static ABIconKey iconKey(std::vector<std::string> names) noexcept;
 
     /// Calendar's icon showing @p day's date, @p pixels wide/tall.
     static std::shared_ptr<RImage> MakeCalendarIcon(const std::tm &day, Int32 pixels) noexcept;

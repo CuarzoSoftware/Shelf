@@ -49,13 +49,12 @@ void Assets::init() noexcept
     Log(CZInfo, CZLN, "Icons from {}", m_ab->remote() ? "the asset broker service" : "this process");
 }
 
-ABIconKey Assets::iconKey(std::vector<std::string> names, const std::string &appId) noexcept
+ABIconKey Assets::iconKey(std::vector<std::string> names) noexcept
 {
     ABIconKey key;
     key.names = std::move(names);
-    key.appId = appId;
     key.size = DOCK_ICON_LOAD_SIZE;
-    key.themes = { DOCK_ICON_THEME, "" };
+    key.themes = ABIconKey::DesktopThemes();
     return key;
 }
 
@@ -110,9 +109,6 @@ std::shared_ptr<RImage> Assets::appIcon(const std::string &appId) noexcept
     if (auto it { m_appIcons.find(appId) }; it != m_appIcons.end())
         return it->second;
 
-    // The Icon of the app's .desktop entry, else the app id itself as an icon name, else the
-    // generic app icon
-    std::vector<std::string> names;
     const auto entry { appId.empty() || !GetShelf()->xdgkit ? nullptr : GetShelf()->xdgkit->desktopEntry(appId) };
 
     // Calendar: today's date, like the macOS Dock's, unless the user picked another icon for it
@@ -133,25 +129,25 @@ std::shared_ptr<RImage> Assets::appIcon(const std::string &appId) noexcept
         }
     }
 
-    // Read here, not by the service (given the app id, it looks the entry up in its own XDGKit,
-    // which may be older than an edit, see Shelf::entryChanged()). The key changes with it: an
-    // edited icon isn't one cached
-    if (entry && !entry->icon.empty())
-        names.emplace_back(entry->icon);
-
-    if (!appId.empty())
-        names.emplace_back(appId);
-
-    names.emplace_back("application-default-icon");
-    names.emplace_back("application-x-executable");
-
-    auto image { m_ab ? m_ab->icon(iconKey(std::move(names), entry ? std::string {} : appId)) : nullptr };
+    // As every app shows it (see ABIconKey::App()): the Icon of its entry, else the app id itself
+    // as an icon name, else the generic app icon. An edited entry is looked up again (see
+    // forgetAppIcon())
+    auto image { m_ab ? m_ab->appIcon(appId, DOCK_ICON_LOAD_SIZE) : nullptr };
 
     if (!image)
         Log(CZWarning, CZLN, "No icon found for app id '{}'", appId);
 
     m_appIcons[appId] = image;
     return image;
+}
+
+void Assets::forgetAppIcon(const std::string &appId) noexcept
+{
+    m_appIcons.erase(appId);
+
+    // The service's answer too (it notices the edit, see ABCore::forgetAppIcon())
+    if (m_ab)
+        m_ab->forgetAppIcon(appId);
 }
 
 bool Assets::calendarDayChanged() const noexcept
