@@ -92,6 +92,7 @@ void DockItem::applySize() noexcept
     const SkScalar tile { m.tile * m_scale };
     layout().setWidth(tile);
     layout().setHeight(tile);
+    icon.setFullSize(m.tile);
     icon.setShadowMargin(DockIcon::MarginFor(m.tile));
 
     // The gap next to it grows with it too (a collapsed item takes no room at all): it takes

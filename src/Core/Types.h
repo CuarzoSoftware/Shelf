@@ -117,6 +117,11 @@ constexpr Float64 DOCK_EASE[4]          { 0.42, 0.0, 0.58, 1.0 };
 // items switches labels instead of hiding and showing them.
 constexpr UInt32 DOCK_LABEL_HIDE_DELAY_MS { 120 };
 constexpr SkScalar DOCK_LABEL_FONT_SIZE { 14.f };
+// The windows of a minimized group of tabs (see Shelf::TabGroup), one per row
+constexpr SkScalar DOCK_LABEL_ICON_SIZE { 20.f };
+constexpr SkScalar DOCK_LABEL_ROW_GAP   { 6.f };
+constexpr SkScalar DOCK_LABEL_MAX_WIDTH { 280.f }; // Longer titles are cut short
+constexpr size_t   DOCK_LABEL_MAX_ROWS  { 12 };
 
 // --- Minimize ---------------------------------------------------------------------------------
 

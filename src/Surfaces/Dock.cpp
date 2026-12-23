@@ -135,6 +135,12 @@ Dock::Dock(MScreen &screen) noexcept :
     onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){ dropped(offer, pos); });
 
     GetShelf()->onWindowsChanged.subscribe(this, [this]{ rebuildItems(); });
+    GetShelf()->onTabGroupsChanged.subscribe(this, [this]{
+        if (reordering())
+            m_rebuildPending = true;
+        else
+            syncMinimizedItems();
+    });
 
     // A launched app started (it may show no window yet, e.g. it asks for a file first): it lands
     GetShelf()->onAppStarted.subscribe(this, [this](const std::string &appId){
@@ -353,6 +359,14 @@ void Dock::rebuildItems() noexcept
     if (m_pinGapOpen)
         placePinGap();
 
+    syncMinimizedItems();
+}
+
+void Dock::syncMinimizedItems() noexcept
+{
+    auto *shelf { GetShelf() };
+    auto &assets { shelf->assets };
+
     // Minimized windows: a generic window with the app's icon on top. Clicking restores it. Items
     // are kept across rebuilds so they can grow in / shrink out while the compositor animates the
     // window into / out of them.
@@ -360,7 +374,7 @@ void Dock::rebuildItems() noexcept
 
     for (auto &item : m_minimizedItems)
     {
-        if (item->removing || (item->window && std::find(minimized.begin(), minimized.end(), item->window.get()) != minimized.end()))
+        if (item->removing || (item->tabGroup != 0 && shelf->tabGroup(item->tabGroup)) || (item->window && std::find(minimized.begin(), minimized.end(), item->window.get()) != minimized.end()))
             continue;
 
         // Restored or closed: shrink out, then drop it.
@@ -408,18 +422,79 @@ void Dock::rebuildItems() noexcept
             openMenu(*raw, e, [this, window](Dock &){ buildWindowMenu(window); });
         };
 
-        item->setMetrics(m_metrics);
-        item->setItemScale(0.f);
-        item->onScaleChanged = [this]{ fitToScreen(); };
-        item->insertBefore(m_trash.get());
-        item->animateItemScale(1.f);
-        m_minimizedItems.emplace_back(std::move(item));
+        addMinimizedItem(std::move(item));
+    }
+
+    // Minimized groups of tabs: one for all their windows. Clicking brings the group back
+    for (const auto &group : shelf->tabGroups())
+    {
+        const auto it { std::find_if(m_minimizedItems.begin(), m_minimizedItems.end(),
+            [&group](const auto &i){ return !i->removing && i->tabGroup == group.id; }) };
+
+        if (it != m_minimizedItems.end())
+        {
+            updateTabGroupTile(**it);
+            continue;
+        }
+
+        auto item { std::make_unique<DockItem>(nullptr, &others) };
+        DockItem *raw { item.get() };
+        const UInt32 id { group.id };
+        item->tabGroup = id;
+        item->onColorSchemeChanged.subscribe(raw, [this, raw](CZColorScheme){ updateTabGroupTile(*raw); });
+        item->onClicked = [id]{ GetShelf()->restoreTabGroup(id); };
+        item->onContextMenu = [this, raw, id](const CZPointerButtonEvent &e){
+            openMenu(*raw, e, [id](Dock &dock){ dock.buildTabGroupMenu(id); });
+        };
+        setupItem(*item);
+        updateTabGroupTile(*item);
+        addMinimizedItem(std::move(item));
     }
 
     // More/fewer items: shrink to fit the screen, or grow back towards the preferred size.
     fitToScreen();
     updateHitAreas();
     reportThumbnailRects();
+}
+
+void Dock::addMinimizedItem(std::unique_ptr<DockItem> item) noexcept
+{
+    item->setMetrics(m_metrics);
+    item->setItemScale(0.f);
+    item->onScaleChanged = [this]{ fitToScreen(); };
+    item->insertBefore(m_trash.get());
+    item->animateItemScale(1.f);
+    m_minimizedItems.emplace_back(std::move(item));
+}
+
+void Dock::updateTabGroupTile(DockItem &item) noexcept
+{
+    const Shelf::TabGroup *group { GetShelf()->tabGroup(item.tabGroup) };
+
+    if (!group)
+        return;
+
+    // One icon for each app, the first ones in the order of the tabs
+    std::vector<std::shared_ptr<RImage>> icons;
+
+    for (const auto &window : group->windows)
+        if (auto icon { GetShelf()->assets.appIcon(window.appId) }; icon && icons.size() < Assets::TabsMaxIcons &&
+            std::find(icons.begin(), icons.end(), icon) == icons.end())
+            icons.push_back(icon);
+
+    // Titles aren't shown in it: they may change often
+    std::string key { std::to_string(group->windows.size()) + (item.colorScheme() == CZColorScheme::Dark ? "d" : "l") };
+
+    for (const auto &icon : icons)
+        key += " " + std::to_string(reinterpret_cast<uintptr_t>(icon.get()));
+
+    if (key == item.tileKey)
+        return;
+
+    item.tileKey = key;
+    item.icon.setDrawer([this, icons, count = group->windows.size(), scheme = item.colorScheme()](Int32 pixels, Int32 scale){
+        return GetShelf()->assets.tabsIcon(icons, count, scheme, pixels, Int32(std::lround(m_metrics.tile * scale)));
+    });
 }
 
 void Dock::suggestedSizeChanged()
@@ -697,8 +772,20 @@ void Dock::reportThumbnailRects() noexcept
     Int32 index { 0 };
 
     for (const auto &item : m_minimizedItems)
-        if (!item->removing)
-            send(item->window, thumbnailRect(index++, count));
+    {
+        if (item->removing)
+            continue;
+
+        const SkIRect rect { thumbnailRect(index++, count) };
+
+        if (item->tabGroup == 0)
+            send(item->window, rect);
+        else if (!rect.isEmpty() && item->reportedRect != rect)
+        {
+            item->reportedRect = rect;
+            GetShelf()->reportTabGroupRect(item->tabGroup, rect);
+        }
+    }
 
     const SkIRect next { thumbnailRect(count, count + 1) };
 
@@ -1504,6 +1591,64 @@ Dock::HoverLabel::HoverLabel() noexcept
     text.setTextColor(AKTheme::Text);
     text.layout().setMargin(YGEdgeHorizontal, 6.f);
     text.layout().setMargin(YGEdgeVertical, 1.f);
+
+    list.layout().setDisplay(YGDisplayNone);
+    list.layout().setGap(YGGutterRow, DOCK_LABEL_ROW_GAP);
+    list.layout().setMargin(YGEdgeHorizontal, 6.f);
+    list.layout().setMargin(YGEdgeVertical, 4.f);
+}
+
+Dock::HoverLabel::Row::Row(AKNode *parent) noexcept :
+    box(YGFlexDirectionRow, false, parent)
+{
+    box.layout().setAlignItems(YGAlignCenter);
+    box.layout().setGap(YGGutterColumn, 7.f);
+    icon.setPassive();
+    icon.layout().setWidth(DOCK_LABEL_ICON_SIZE);
+    icon.layout().setHeight(DOCK_LABEL_ICON_SIZE);
+    title.setPassive();
+    title.setFontSize(DOCK_LABEL_FONT_SIZE);
+    title.setTextColor(AKTheme::Text);
+    title.setTruncates(true);
+}
+
+void Dock::HoverLabel::setText(const std::string &string) noexcept
+{
+    list.layout().setDisplay(YGDisplayNone);
+    rows.clear();
+    text.setText(string);
+    text.layout().setDisplay(YGDisplayFlex);
+}
+
+void Dock::HoverLabel::setWindows(const Shelf::TabGroup &group) noexcept
+{
+    text.layout().setDisplay(YGDisplayNone);
+    list.layout().setDisplay(YGDisplayFlex);
+    rows.clear();
+
+    // Too many to fit: the last row tells how many more
+    const size_t count { group.windows.size() };
+    const size_t shown { count > DOCK_LABEL_MAX_ROWS ? DOCK_LABEL_MAX_ROWS - 1 : count };
+
+    for (size_t i = 0; i < shown; i++)
+    {
+        const auto &window { group.windows[i] };
+        auto &row { *rows.emplace_back(std::make_unique<Row>(&list)) };
+        row.icon.setImageProvider(GetShelf()->assets.provider(GetShelf()->assets.appIcon(window.appId)));
+        row.title.setText(window.title.empty() ? GetShelf()->appName(window.appId) : window.title);
+
+        // Not a max width: the row would still be as wide as the whole title
+        if (row.title.layout().width().value > DOCK_LABEL_MAX_WIDTH)
+            row.title.layout().setWidth(DOCK_LABEL_MAX_WIDTH);
+    }
+
+    if (shown < count)
+    {
+        auto &row { *rows.emplace_back(std::make_unique<Row>(&list)) };
+        row.icon.layout().setDisplay(YGDisplayNone);
+        row.title.setText("and " + std::to_string(count - shown) + " more");
+        row.title.setTextColor(AKTheme::SecondaryLabel);
+    }
 }
 
 void Dock::syncDeskItem() noexcept
@@ -1611,7 +1756,7 @@ void Dock::itemHoverChanged(DockItem &item, bool hovered) noexcept
 void Dock::showLabel(DockItem &item) noexcept
 {
     // Not while a menu is open (right click), nor while the dock is hidden or sliding.
-    if (menuOpen() || m_progress < 1.0 || m_slide.isRunning() || !item.label)
+    if (menuOpen() || m_progress < 1.0 || m_slide.isRunning() || (!item.label && item.tabGroup == 0))
         return;
 
     // Nor over an app bouncing while it launches.
@@ -1623,9 +1768,11 @@ void Dock::showLabel(DockItem &item) noexcept
     if (current->item == &item && current->tooltip.mapped())
         return;
 
-    const std::string text { item.label() };
+    // A group of tabs: its windows
+    const Shelf::TabGroup *group { item.tabGroup != 0 ? GetShelf()->tabGroup(item.tabGroup) : nullptr };
+    const std::string text { item.label ? item.label() : std::string() };
 
-    if (text.empty())
+    if (text.empty() && !group)
         return hideLabels();
 
     // Another item's label is showing: set up the other one. The current one is unmapped once the
@@ -1637,7 +1784,11 @@ void Dock::showLabel(DockItem &item) noexcept
     }
 
     current->item.reset(&item);
-    current->text.setText(text);
+
+    if (group)
+        current->setWindows(*group);
+    else
+        current->setText(text);
 
     pointTooltip(current->tooltip, item);
     current->tooltip.setMapped(true);
@@ -1975,6 +2126,26 @@ void Dock::buildWindowMenu(MForeignToplevel *window) noexcept
     });
 
     addMenuAction("Close", [w]{ if (w) w->close(); });
+}
+
+void Dock::buildTabGroupMenu(UInt32 id) noexcept
+{
+    const Shelf::TabGroup *group { GetShelf()->tabGroup(id) };
+
+    if (!group)
+        return;
+
+    // Its windows, the one it shows checked: brought back with that one shown
+    for (size_t i = 0; i < group->windows.size(); i++)
+    {
+        const auto &window { group->windows[i] };
+        addMenuAction(window.title.empty() ? GetShelf()->appName(window.appId) : window.title,
+            [id, i]{ GetShelf()->restoreTabGroup(id, Int32(i)); }).setChecked(i == group->shown);
+    }
+
+    addMenuDivider();
+    addMenuAction("Restore", [id]{ GetShelf()->restoreTabGroup(id); });
+    addMenuAction("Close All", [id]{ GetShelf()->closeTabGroup(id); });
 }
 
 // $XDG_DATA_HOME/Trash (the home trash, see the freedesktop Trash specification).

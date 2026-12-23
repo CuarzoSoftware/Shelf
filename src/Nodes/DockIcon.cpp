@@ -26,10 +26,29 @@ void DockIcon::setImage(std::shared_ptr<RImage> image) noexcept
     // the icon (in pixels, both whole numbers)
     if (image)
         frame.setImageProvider([this, image](Int32 pixels, Int32 scale){
-            return GetShelf()->assets.shadowedIcon(image, pixels, pixels - 2 * m_margin * scale);
+            return shadowed([&image](Int32, Int32){ return image; }, pixels, scale);
         });
     else
         frame.setImage(nullptr);
+}
+
+void DockIcon::setDrawer(Drawer drawer) noexcept
+{
+    m_image.reset();
+    frame.setImageProvider([this, drawer = std::move(drawer)](Int32 pixels, Int32 scale){
+        return shadowed(drawer, pixels, scale);
+    });
+}
+
+std::shared_ptr<RImage> DockIcon::shadowed(const Drawer &drawer, Int32 pixels, Int32 scale) const noexcept
+{
+    const Int32 border { 2 * m_margin * scale }, full { Int32(std::lround(m_fullSize * scale)) };
+    Int32 icon { std::max(1, pixels - border) };
+
+    if (icon * 2 < full)
+        icon = full;
+
+    return GetShelf()->assets.shadowedIcon(drawer(icon, scale), icon + border, icon);
 }
 
 Int32 DockIcon::MarginFor(SkScalar size) noexcept

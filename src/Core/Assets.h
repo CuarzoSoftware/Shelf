@@ -109,6 +109,20 @@ public:
     std::shared_ptr<RImage> stackIcon(const class FolderStack &stack, CZColorScheme scheme) noexcept;
 
     /**
+     * @brief The tile of a minimized group of tabs (see Shelf::TabGroup): a window with a strip of
+     *        tabs at its top, @p icons inside (the apps', TabsMaxIcons at most) and how many
+     *        windows it has, @p count, on its bottom-right corner.
+     *
+     * In the material of stackIcon(): light, or dark with @p scheme Dark. Drawn again each time, at
+     * the size it's shown at, @p pixels (see DockIcon::setDrawer()).
+     *
+     * @param fullPixels Its size once it's done growing or shrinking: the icons in it are loaded for that one.
+     */
+    std::shared_ptr<RImage> tabsIcon(const std::vector<std::shared_ptr<RImage>> &icons, size_t count, CZColorScheme scheme,
+                                     Int32 pixels, Int32 fullPixels) noexcept;
+    static constexpr size_t TabsMaxIcons { 3 }; ///< The count is where the fourth would be
+
+    /**
      * @brief Frame @p frame (0 .. DOCK_POOF_FRAMES - 1) of the puff of smoke (see DockPoof), @p pixels
      *        wide and tall: a white cartoon cloud spreading out and vanishing. Cached.
      */

@@ -9,6 +9,7 @@
 #include <CZ/Marco/Extensions/MForeignToplevel.h>
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/Core/CZWeak.h>
+#include <CZ/skia/core/SkRect.h>
 #include <functional>
 #include <filesystem>
 
@@ -35,6 +36,15 @@ public:
 
     /// The minimized window this item represents (minimized items only).
     CZWeak<MForeignToplevel> window;
+
+    /// The minimized group of tabs this item represents (see Shelf::TabGroup), 0 if none.
+    UInt32 tabGroup { 0 };
+
+    /// What its tile shows, to draw it again only when that changes (groups of tabs only).
+    std::string tileKey;
+
+    /// Where it is, as last told to Crystals (groups of tabs only, see Dock::reportThumbnailRects()).
+    SkIRect reportedRect {};
 
     /// Being removed (shrinking out): ignores input.
     bool removing { false };

@@ -4,6 +4,7 @@
 #include <Core/Types.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
+#include <functional>
 #include <memory>
 
 /**
@@ -23,7 +24,13 @@ public:
 
     void setImage(std::shared_ptr<RImage> image) noexcept;
 
-    /// The icon itself (without the shadow).
+    /// Draws the icon at a size in pixels (instead of one image scaled to every size).
+    using Drawer = std::function<std::shared_ptr<RImage>(Int32 pixels, Int32 scale)>;
+
+    /// The icon is drawn by @p drawer at each size it's shown at: sharp, e.g. a tile with small icons in it.
+    void setDrawer(Drawer drawer) noexcept;
+
+    /// The icon itself (without the shadow; nullptr with a drawer).
     std::shared_ptr<RImage> image() const noexcept { return m_image; }
 
     /// Opacity of the icon and its shadow.
@@ -38,10 +45,17 @@ public:
     void setShadowMargin(Int32 margin) noexcept;
     Int32 shadowMargin() const noexcept { return m_margin; }
 
+    /// The size it has once its item is done growing: while it's much smaller than that (just added, see
+    /// DockItem::animateItemScale()) the image for that size is shown scaled, it's seen as it grows.
+    void setFullSize(SkScalar size) noexcept { m_fullSize = size; }
+
     /// The shadow margin for an icon of @p size units.
     static Int32 MarginFor(SkScalar size) noexcept;
 
 private:
+    // The icon in its shadow for a frame of that size, see setFullSize()
+    std::shared_ptr<RImage> shadowed(const Drawer &drawer, Int32 pixels, Int32 scale) const noexcept;
+    SkScalar m_fullSize { 0.f };
     Int32 m_margin { -1 };
     std::shared_ptr<RImage> m_image;
 };

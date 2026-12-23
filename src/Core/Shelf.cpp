@@ -446,11 +446,88 @@ void Shelf::initDeskWatch() noexcept
             return 0;
         }, nullptr, this);
 
+    // Minimized groups of tabs: an item for each
+    sd_bus_match_signal_async(bus->bus(), &m_tabGroupMatch, nullptr, "/org/cuarzo/Crystals",
+        "org.cuarzo.Crystals", "TabGroupMinimized",
+        [](sd_bus_message *m, void *data, sd_bus_error *) -> int {
+            TabGroup group {};
+            UInt32 shown { 0 };
+            const char *appId {}, *title {};
+
+            if (_shelf != data || sd_bus_message_read(m, "u", &group.id) < 0 || sd_bus_message_enter_container(m, 'a', "(ss)") < 0)
+                return 0;
+
+            while (sd_bus_message_read(m, "(ss)", &appId, &title) > 0)
+                group.windows.push_back({ static_cast<Shelf*>(data)->appIdForWindow(appId), title });
+
+            if (sd_bus_message_exit_container(m) < 0 || sd_bus_message_read(m, "u", &shown) < 0)
+                return 0;
+
+            group.shown = shown;
+            static_cast<Shelf*>(data)->setTabGroup(std::move(group));
+            return 0;
+        }, nullptr, this);
+
     // Crystals sends the current state when told we're here (e.g. Shelf restarted)
     sd_bus_emit_signal(bus->bus(), "/org/cuarzo/Shelf", "org.cuarzo.Shelf", "Started", "");
 
     // Async requests are only queued: send them now (the bus source only waits for input).
     sd_bus_flush(bus->bus());
+}
+
+const Shelf::TabGroup *Shelf::tabGroup(UInt32 id) const noexcept
+{
+    const auto it { std::find_if(m_tabGroups.begin(), m_tabGroups.end(), [id](const TabGroup &g){ return g.id == id; }) };
+    return it == m_tabGroups.end() ? nullptr : &*it;
+}
+
+void Shelf::setTabGroup(TabGroup &&group) noexcept
+{
+    const auto it { std::find_if(m_tabGroups.begin(), m_tabGroups.end(), [&group](const TabGroup &g){ return g.id == group.id; }) };
+
+    if (group.windows.empty())
+    {
+        if (it == m_tabGroups.end())
+            return;
+
+        m_tabGroups.erase(it);
+    }
+    else if (it == m_tabGroups.end())
+        m_tabGroups.emplace_back(std::move(group));
+    else
+        *it = std::move(group);
+
+    onTabGroupsChanged.notify();
+}
+
+void Shelf::restoreTabGroup(UInt32 id, Int32 window) noexcept
+{
+    if (!m_bus)
+        return;
+
+    sd_bus_call_method_async(m_bus->bus(), nullptr, "org.cuarzo.Crystals", "/org/cuarzo/Crystals", "org.cuarzo.Crystals",
+        "RestoreTabGroup", nullptr, nullptr, "ui", id, window);
+    sd_bus_flush(m_bus->bus());
+}
+
+void Shelf::closeTabGroup(UInt32 id) noexcept
+{
+    if (!m_bus)
+        return;
+
+    sd_bus_call_method_async(m_bus->bus(), nullptr, "org.cuarzo.Crystals", "/org/cuarzo/Crystals", "org.cuarzo.Crystals",
+        "CloseTabGroup", nullptr, nullptr, "u", id);
+    sd_bus_flush(m_bus->bus());
+}
+
+void Shelf::reportTabGroupRect(UInt32 id, const SkIRect &rect) noexcept
+{
+    if (!m_bus)
+        return;
+
+    sd_bus_emit_signal(m_bus->bus(), "/org/cuarzo/Shelf", "org.cuarzo.Shelf", "TabGroupRect", "uiiii",
+        id, rect.x(), rect.y(), rect.width(), rect.height());
+    sd_bus_flush(m_bus->bus());
 }
 
 void Shelf::setFullscreen(bool fullscreen, const std::string &output) noexcept

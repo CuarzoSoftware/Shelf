@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <Core/Types.h>
+#include <Core/Shelf.h>
 #include <CZ/Core/CZCubicBezier.h>
 #include <Nodes/DockBackground.h>
 #include <Nodes/DockDivider.h>
@@ -161,6 +162,12 @@ private:
     /// Logical width of the screen's current mode (0 if unknown).
     Int32 screenWidth() const noexcept;
     void rebuildItems() noexcept;
+
+    // The minimized windows and groups of tabs, in the order they were minimized
+    void syncMinimizedItems() noexcept;
+    void addMinimizedItem(std::unique_ptr<DockItem> item) noexcept;
+    void updateTabGroupTile(DockItem &item) noexcept;
+    void buildTabGroupMenu(UInt32 id) noexcept;
     void syncDeskItem() noexcept;
 
     // The folders kept in the dock (Shelf::folders()), first past the divider
@@ -330,7 +337,8 @@ private:
     std::vector<std::unique_ptr<MMenuItem>> m_menuItems;
 
     /*
-     * Hover labels: a text tooltip (with background blur) over the hovered item. Two of them, so
+     * Hover labels: a tooltip (with background blur) over the hovered item: a text, or the windows
+     * of a group of tabs (the icon and title of each). Two of them, so
      * switching items maps the new label before unmapping the old one (no gap or flicker).
      */
     struct HoverLabel
@@ -338,6 +346,20 @@ private:
         HoverLabel() noexcept;
         MTooltip tooltip;
         AKText text { "", &tooltip };
+
+        struct Row
+        {
+            Row(AKNode *parent) noexcept;
+            AKContainer box;
+            AKImageFrame icon { &box };
+            AKText title { "", &box };
+        };
+
+        AKContainer list { YGFlexDirectionColumn, false, &tooltip };
+        std::vector<std::unique_ptr<Row>> rows;
+
+        void setText(const std::string &text) noexcept;
+        void setWindows(const Shelf::TabGroup &group) noexcept;
         CZWeak<DockItem> item;
     };
 

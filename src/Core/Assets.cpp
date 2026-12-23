@@ -10,6 +10,7 @@
 #include <CZ/skia/core/SkMaskFilter.h>
 #include <CZ/skia/core/SkBlurTypes.h>
 #include <CZ/AK/AKApp.h>
+#include <CZ/AK/AKDraw.h>
 #include <Core/Shelf.h>
 #include <Core/FolderStack.h>
 #include <CZ/XDG/XDGMimeDatabase.h>
@@ -429,6 +430,112 @@ std::shared_ptr<RImage> Assets::stackIcon(const FolderStack &stack, CZColorSchem
             c->drawImageRect(image, SkRect::MakeXYWH(slot.centerX() - w * 0.5f, slot.centerY() - h * 0.5f, w, h), sampling, nullptr);
         }
     }
+
+    pass.reset();
+    return surface->image();
+}
+
+std::shared_ptr<RImage> Assets::tabsIcon(const std::vector<std::shared_ptr<RImage>> &icons, size_t count, CZColorScheme scheme,
+                                         Int32 pixels, Int32 fullPixels) noexcept
+{
+    pixels = std::max(1, pixels);
+    auto surface { RSurface::Make(SkISize::Make(pixels, pixels), 1, true) };
+
+    if (!surface)
+        return windowIcon();
+
+    // As large as the theme's (WhiteSur) app icons, with a window's rounder corners. The strip of
+    // tabs, then the apps' icons in the rest: one, two side by side, or
+    // three in 2 x 2 cells: the count covers the last one
+    const SkScalar size { SkScalar(pixels) };
+    const SkRect body { SkRect::MakeXYWH(size * 0.0625f, size * 0.0625f, size * 0.875f, size * 0.875f) };
+    const SkScalar side { body.width() };
+    const SkScalar strip { side * 0.21f }, pad { side * 0.08f }, gap { side * 0.04f };
+    const SkRect content { SkRect::MakeLTRB(body.left() + pad, body.top() + strip + gap, body.right() - pad, body.bottom() - gap) };
+    const size_t n { std::min(icons.size(), TabsMaxIcons) };
+    const size_t columns { n > 1 ? 2u : 1u }, rows { n > 2 ? 2u : 1u };
+    const SkScalar cell { std::min((content.width() - gap * SkScalar(columns - 1)) / SkScalar(columns),
+                                   (content.height() - gap * SkScalar(rows - 1)) / SkScalar(rows)) };
+
+    // At the size they're drawn at in the end (got before the pass: the broker may draw them)
+    const SkScalar full { SkScalar(std::max(1, fullPixels)) / size };
+    std::vector<std::shared_ptr<RImage>> images;
+
+    for (size_t i = 0; i < n; i++)
+        images.emplace_back(sized(icons[i], Int32(std::lround(cell * full))));
+
+    auto pass { surface->beginPass(RPassCap_SkCanvas) };
+    SkCanvas *c { pass->getCanvas() };
+    c->clear(SK_ColorTRANSPARENT);
+
+    const bool dark { scheme == CZColorScheme::Dark };
+    const SkRRect box { SkRRect::MakeRectXY(body, side * 0.17f, side * 0.17f) };
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+
+    // The window
+    const SkPoint ends[] { { 0.f, body.top() }, { 0.f, body.bottom() } };
+    const SkColor colors[] {
+        dark ? SkColorSetARGB(0xE6, 0x4A, 0x4A, 0x4E) : SkColorSetARGB(0xE6, 0xFA, 0xFA, 0xFC),
+        dark ? SkColorSetARGB(0xE6, 0x36, 0x36, 0x3A) : SkColorSetARGB(0xE6, 0xE4, 0xE6, 0xEA) };
+    paint.setShader(SkGradientShader::MakeLinear(ends, colors, nullptr, 2, SkTileMode::kClamp));
+    c->drawRRect(box, paint);
+    paint.setShader(nullptr);
+
+    // The strip, darker, with its tabs: the first one is the lit one
+    c->save();
+    c->clipRRect(box, true);
+    paint.setColor(dark ? SkColorSetARGB(0x66, 0, 0, 0) : SkColorSetARGB(0x2E, 0, 0, 0));
+    c->drawRect(SkRect::MakeXYWH(body.left(), body.top(), side, strip), paint);
+    c->restore();
+
+    const SkScalar inset { strip * 0.24f }, first { body.left() + side * 0.1f };
+    const SkScalar tabGap { side * 0.04f }, tab { (body.right() - side * 0.1f - first - tabGap) * 0.5f };
+
+    for (Int32 i = 0; i < 2; i++)
+    {
+        const SkRect r { SkRect::MakeXYWH(first + SkScalar(i) * (tab + tabGap), body.top() + inset, tab, strip - 2.f * inset) };
+        paint.setColor(dark ? SkColorSetARGB(i == 0 ? 0xB3 : 0x40, 0xFF, 0xFF, 0xFF) : SkColorSetARGB(i == 0 ? 0xFF : 0x73, 0xFF, 0xFF, 0xFF));
+        c->drawRRect(SkRRect::MakeRectXY(r, r.height() * 0.4f, r.height() * 0.4f), paint);
+    }
+
+    paint.setStroke(true);
+    paint.setStrokeWidth(std::max(1.f, side / 128.f));
+    paint.setColor(dark ? SkColorSetARGB(0x30, 0xFF, 0xFF, 0xFF) : SkColorSetARGB(0x30, 0, 0, 0));
+    SkRRect rim { box };
+    rim.inset(paint.getStrokeWidth() * 0.5f, paint.getStrokeWidth() * 0.5f);
+    c->drawRRect(rim, paint);
+    paint.setStroke(false);
+
+    // The icons, centered in the rest. On whole pixels: they already have that size
+    const SkSamplingOptions sampling { pixels == fullPixels ? SkSamplingOptions(SkFilterMode::kLinear) : SkSamplingOptions(SkCubicResampler::Mitchell()) };
+    const SkScalar left { content.centerX() - (cell * SkScalar(columns) + gap * SkScalar(columns - 1)) * 0.5f };
+    const SkScalar top { content.centerY() - (cell * SkScalar(rows) + gap * SkScalar(rows - 1)) * 0.5f };
+
+    for (size_t i = 0; i < images.size(); i++)
+    {
+        auto image { images[i] ? images[i]->skImage() : nullptr };
+
+        if (!image)
+            continue;
+
+        const size_t row { i / columns };
+        const SkScalar drawn { std::max(1.f, std::round(cell)) };
+        c->drawImageRect(image, SkRect::MakeXYWH(std::round(left + SkScalar(i % columns) * (cell + gap)),
+                                                 std::round(top + SkScalar(row) * (cell + gap)), drawn, drawn), sampling, nullptr);
+    }
+
+    // How many windows
+    const std::string number { count > 99 ? std::string("99+") : std::to_string(count) };
+    const SkScalar pillH { size * 0.34f };
+    const SkFont font { AKDraw::Font(pillH * 0.68f, 600) };
+    const SkScalar pillW { std::max(pillH, AKDraw::TextWidth(number, font) + pillH * 0.56f) };
+    const SkRect pill { SkRect::MakeXYWH(size * 0.985f - pillW, size * 0.985f - pillH, pillW, pillH) };
+    paint.setColor(dark ? SkColorSetARGB(0xFF, 0xEB, 0xEB, 0xF0) : SkColorSetARGB(0xFF, 0x48, 0x48, 0x4C));
+    c->drawRRect(SkRRect::MakeRectXY(pill, pillH * 0.5f, pillH * 0.5f), paint);
+    AKDraw::DrawText(*c, number, pill.centerX(), AKDraw::CenterBaseline(font, pill.top(), pillH), font,
+                     dark ? SkColorSetARGB(0xFF, 0x1E, 0x1E, 0x1E) : SK_ColorWHITE, AKDraw::Align::Center);
 
     pass.reset();
     return surface->image();

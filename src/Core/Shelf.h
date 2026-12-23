@@ -154,6 +154,30 @@ public:
     /// Minimized windows, in the order they were minimized.
     const std::vector<MForeignToplevel*> &minimized() const noexcept { return m_minimized; }
 
+    /// A minimized group of tabs (see Crystals' Tabs): one item for all its windows, which aren't minimized themselves.
+    struct TabGroup
+    {
+        struct Window { std::string appId, title; }; ///< The app's id (see appIdForWindow())
+        UInt32 id;                    ///< Crystals'
+        std::vector<Window> windows;  ///< In the order of its tabs
+        size_t shown;                 ///< The one it shows
+    };
+
+    /// Minimized groups of tabs, in the order they were minimized (Crystals' TabGroupMinimized).
+    const std::vector<TabGroup> &tabGroups() const noexcept { return m_tabGroups; }
+
+    /// The one with that @p id, nullptr if there's none.
+    const TabGroup *tabGroup(UInt32 id) const noexcept;
+
+    /// Asks Crystals to bring it back, with its window @p window shown (-1: the one it showed).
+    void restoreTabGroup(UInt32 id, Int32 window = -1) noexcept;
+
+    /// Asks Crystals to close all its windows.
+    void closeTabGroup(UInt32 id) noexcept;
+
+    /// Tells Crystals where its item is, in the surface the spots of windows are given on (see Dock::reportThumbnailRects()).
+    void reportTabGroupRect(UInt32 id, const SkIRect &rect) noexcept;
+
     /// All toplevels, in the order they appeared.
     const std::vector<MForeignToplevel*> &windows() const noexcept { return m_windows; }
 
@@ -257,6 +281,9 @@ public:
     /// Emitted after apps(), minimized() or deskRunning() change.
     CZSignal<> onWindowsChanged;
 
+    /// Emitted after tabGroups() changes (also when only a title did).
+    CZSignal<> onTabGroupsChanged;
+
     /// A name appeared on the session bus that may be an app id: Marco and GTK apps own theirs once
     /// started, before they show a window (e.g. one that asks for a file first): it's launched.
     CZSignal<const std::string&> onAppStarted;
@@ -287,6 +314,9 @@ private:
     /// the dock of that screen shows meanwhile.
     void setExposeShown(bool shown, const std::string &output) noexcept;
 
+    /// Crystals' TabGroupMinimized: without windows, it's gone.
+    void setTabGroup(TabGroup &&group) noexcept;
+
     /// An app wants attention (Crystals' AppAttention signal): its icon bounces in every dock.
     void requestAttention(const std::string &windowAppId) noexcept;
 
@@ -303,6 +333,7 @@ private:
     std::vector<std::string> m_runningOrder; // Running unpinned apps, in the order they started running
     bool m_scopesRefreshQueued { false };
     std::vector<MForeignToplevel*> m_minimized;
+    std::vector<TabGroup> m_tabGroups;
     std::vector<MForeignToplevel*> m_deskWindows;
     bool m_deskRunning { false };
     bool m_trashFull { false };
@@ -314,6 +345,7 @@ private:
     sd_bus_slot *m_exposeMatch {};
     sd_bus_slot *m_attentionMatch {};
     sd_bus_slot *m_fullscreenMatch {};
+    sd_bus_slot *m_tabGroupMatch {};
     sd_bus_slot *m_systemdMatch {};
     std::unordered_set<std::string> m_fullscreenOutputs;
     std::shared_ptr<CZBus> m_bus;
