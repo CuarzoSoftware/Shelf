@@ -109,9 +109,9 @@ public:
     std::shared_ptr<RImage> stackIcon(const class FolderStack &stack, CZColorScheme scheme) noexcept;
 
     /**
-     * @brief The tile of a minimized group of tabs (see Shelf::TabGroup): a window with a strip of
-     *        tabs at its top, @p icons inside (the apps', TabsMaxIcons at most) and how many
-     *        windows it has, @p count, on its bottom-right corner.
+     * @brief The tile of a minimized group of tabs (see Shelf::TabGroup): a bar of tabs with
+     *        its buttons and, apart from it, a window with @p icons inside (the apps', TabsMaxIcons
+     *        at most) and how many windows it has, @p count, on its bottom-right corner.
      *
      * In the material of stackIcon(): light, or dark with @p scheme Dark. Drawn again each time, at
      * the size it's shown at, @p pixels (see DockIcon::setDrawer()).

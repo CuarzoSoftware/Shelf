@@ -444,14 +444,17 @@ std::shared_ptr<RImage> Assets::tabsIcon(const std::vector<std::shared_ptr<RImag
     if (!surface)
         return windowIcon();
 
-    // As large as the theme's (WhiteSur) app icons, with a window's rounder corners. The strip of
-    // tabs, then the apps' icons in the rest: one, two side by side, or
-    // three in 2 x 2 cells: the count covers the last one
+    // As large as the theme's (WhiteSur) app icons. Like the real ones: the bar of tabs, apart from
+    // the window under it. The apps' icons are in the window: one, two side by side, or three in
+    // 2 x 2 cells (the count covers the last one)
     const SkScalar size { SkScalar(pixels) };
-    const SkRect body { SkRect::MakeXYWH(size * 0.0625f, size * 0.0625f, size * 0.875f, size * 0.875f) };
-    const SkScalar side { body.width() };
-    const SkScalar strip { side * 0.21f }, pad { side * 0.08f }, gap { side * 0.04f };
-    const SkRect content { SkRect::MakeLTRB(body.left() + pad, body.top() + strip + gap, body.right() - pad, body.bottom() - gap) };
+    const SkRect whole { SkRect::MakeXYWH(size * 0.0625f, size * 0.0625f, size * 0.875f, size * 0.875f) };
+    const SkScalar side { whole.width() };
+    const SkScalar pad { side * 0.08f }, gap { side * 0.04f };
+    // On whole pixels: the space between them is thin
+    const SkRect strip { SkRect::MakeLTRB(whole.left(), whole.top(), whole.right(), std::round(whole.top() + side * 0.23f)) };
+    const SkRect body { SkRect::MakeLTRB(whole.left(), strip.bottom() + std::max(1.f, std::round(side * 0.05f)), whole.right(), whole.bottom()) };
+    const SkRect content { SkRect::MakeLTRB(body.left() + pad, body.top() + gap, body.right() - pad, body.bottom() - gap) };
     const size_t n { std::min(icons.size(), TabsMaxIcons) };
     const size_t columns { n > 1 ? 2u : 1u }, rows { n > 2 ? 2u : 1u };
     const SkScalar cell { std::min((content.width() - gap * SkScalar(columns - 1)) / SkScalar(columns),
@@ -469,7 +472,8 @@ std::shared_ptr<RImage> Assets::tabsIcon(const std::vector<std::shared_ptr<RImag
     c->clear(SK_ColorTRANSPARENT);
 
     const bool dark { scheme == CZColorScheme::Dark };
-    const SkRRect box { SkRRect::MakeRectXY(body, side * 0.17f, side * 0.17f) };
+    const SkRRect bar { SkRRect::MakeRectXY(strip, strip.height() * 0.42f, strip.height() * 0.42f) };
+    const SkRRect box { SkRRect::MakeRectXY(body, side * 0.13f, side * 0.13f) };
 
     SkPaint paint;
     paint.setAntiAlias(true);
@@ -483,29 +487,39 @@ std::shared_ptr<RImage> Assets::tabsIcon(const std::vector<std::shared_ptr<RImag
     c->drawRRect(box, paint);
     paint.setShader(nullptr);
 
-    // The strip, darker, with its tabs: the first one is the lit one
-    c->save();
-    c->clipRRect(box, true);
-    paint.setColor(dark ? SkColorSetARGB(0x66, 0, 0, 0) : SkColorSetARGB(0x2E, 0, 0, 0));
-    c->drawRect(SkRect::MakeXYWH(body.left(), body.top(), side, strip), paint);
-    c->restore();
+    // The bar, darker, with its close and minimize buttons and its tabs: the first one is the lit one
+    paint.setColor(dark ? SkColorSetARGB(0xE6, 0x2A, 0x2A, 0x2D) : SkColorSetARGB(0xE6, 0xC4, 0xC6, 0xCC));
+    c->drawRRect(bar, paint);
 
-    const SkScalar inset { strip * 0.24f }, first { body.left() + side * 0.1f };
-    const SkScalar tabGap { side * 0.04f }, tab { (body.right() - side * 0.1f - first - tabGap) * 0.5f };
+    const SkScalar inset { strip.height() * 0.2f }, dot { strip.height() * 0.46f };
+    SkScalar x { strip.left() + strip.height() * 0.3f };
+
+    for (const SkColor color : { SkColorSetRGB(0xFF, 0x5F, 0x57), SkColorSetRGB(0xFE, 0xBC, 0x2E) })
+    {
+        paint.setColor(color);
+        c->drawCircle(x + dot * 0.5f, strip.centerY(), dot * 0.5f, paint);
+        x += dot * 1.35f;
+    }
+
+    const SkScalar tab { (strip.right() - inset - x - inset * 0.8f) * 0.5f };
 
     for (Int32 i = 0; i < 2; i++)
     {
-        const SkRect r { SkRect::MakeXYWH(first + SkScalar(i) * (tab + tabGap), body.top() + inset, tab, strip - 2.f * inset) };
-        paint.setColor(dark ? SkColorSetARGB(i == 0 ? 0xB3 : 0x40, 0xFF, 0xFF, 0xFF) : SkColorSetARGB(i == 0 ? 0xFF : 0x73, 0xFF, 0xFF, 0xFF));
-        c->drawRRect(SkRRect::MakeRectXY(r, r.height() * 0.4f, r.height() * 0.4f), paint);
+        const SkRect r { SkRect::MakeXYWH(x + SkScalar(i) * (tab + inset * 0.8f), strip.top() + inset, tab, strip.height() - 2.f * inset) };
+        paint.setColor(dark ? SkColorSetARGB(i == 0 ? 0xB3 : 0x33, 0xFF, 0xFF, 0xFF) : SkColorSetARGB(i == 0 ? 0xFF : 0x66, 0xFF, 0xFF, 0xFF));
+        c->drawRRect(SkRRect::MakeRectXY(r, r.height() * 0.35f, r.height() * 0.35f), paint);
     }
 
     paint.setStroke(true);
     paint.setStrokeWidth(std::max(1.f, side / 128.f));
     paint.setColor(dark ? SkColorSetARGB(0x30, 0xFF, 0xFF, 0xFF) : SkColorSetARGB(0x30, 0, 0, 0));
-    SkRRect rim { box };
-    rim.inset(paint.getStrokeWidth() * 0.5f, paint.getStrokeWidth() * 0.5f);
-    c->drawRRect(rim, paint);
+
+    for (SkRRect rim : { bar, box })
+    {
+        rim.inset(paint.getStrokeWidth() * 0.5f, paint.getStrokeWidth() * 0.5f);
+        c->drawRRect(rim, paint);
+    }
+
     paint.setStroke(false);
 
     // The icons, centered in the rest. On whole pixels: they already have that size
