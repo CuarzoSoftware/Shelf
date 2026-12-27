@@ -320,6 +320,7 @@ private:
     bool m_trashTarget { false }; // Files (or one of the dock's apps) are being dragged over the trash
     bool m_appOverTrash { false }; // The app being dragged is over the trash: dropped there, it leaves the dock
     bool m_pointerInside { false };
+    SkPoint m_restPos { -1e9f, -1e9f }; // Where the pen was when m_showTimer started
     bool m_exposeShown { false };
     bool m_autoHideSetting { true }; // m_autoHide is the effective one (also while fullscreen)
     bool m_fullscreen { false };

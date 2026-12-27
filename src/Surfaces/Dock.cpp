@@ -710,6 +710,7 @@ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
     switch (event.type())
     {
     case CZEvent::Type::PointerEnter:
+    case CZEvent::Type::TabletToolEnter:
         m_pointerInside = true;
 
         if (m_slide.isRunning() && m_to == 0.0)
@@ -718,11 +719,24 @@ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
             m_showTimer.start(DOCK_SHOW_DELAY_MS);
         break;
     case CZEvent::Type::PointerMove:
-        // Like macOS, the hidden dock only opens once the pointer rests on the edge.
+    case CZEvent::Type::TabletToolMove:
+    {
+        // Like macOS, the hidden dock only opens once the pointer rests on the edge. A pen in the
+        // air is never completely still.
+        const SkPoint pos { AKApp::Get()->pointer().pos() };
+        const bool still { event.isTabletEvent() && SkPoint::Distance(pos, m_restPos) <= 3.f };
+
+        if (still)
+            break;
+
+        m_restPos = pos;
+
         if (m_pointerInside && m_progress == 0.0 && !m_slide.isRunning())
             m_showTimer.start(DOCK_SHOW_DELAY_MS);
         break;
+    }
     case CZEvent::Type::PointerLeave:
+    case CZEvent::Type::TabletToolLeave:
         m_pointerInside = false;
         m_showTimer.stop();
         hideLabels();
