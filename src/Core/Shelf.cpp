@@ -195,8 +195,8 @@ void Shelf::updateModel() noexcept
 
     for (MForeignToplevel *w : m_windows)
     {
-        // Shelf's own (see AppEditor): not an app of the dock
-        if (w->props().appId == ShelfAppId)
+        // Shelf's own (see AppEditor) and the top bar's: not apps of the dock
+        if (w->props().appId == ShelfAppId || w->props().appId == FirmamentAppId)
             continue;
 
         // Desk's go with its tile
@@ -238,7 +238,7 @@ void Shelf::updateModel() noexcept
 
     for (MForeignToplevel *w : m_windows)
     {
-        if (IsDeskWindow(*w) || w->props().appId == ShelfAppId)
+        if (IsDeskWindow(*w) || w->props().appId == ShelfAppId || w->props().appId == FirmamentAppId)
             continue;
 
         const std::string id { appIdOf(*w) };

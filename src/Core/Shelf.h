@@ -131,6 +131,9 @@ public:
     /// App id of Shelf's own windows (see AppEditor): not shown in the dock.
     static constexpr const char *ShelfAppId { "org.cuarzo.Shelf" };
 
+    /// The app id of the top bar's windows (Force Quit): not in the dock either.
+    static constexpr const char *FirmamentAppId { "org.cuarzo.Firmament" };
+
     /// Replaces the pinned apps (and their order), e.g. after reordering them in the dock.
     void setPinnedApps(const std::vector<std::string> &appIds) noexcept;
 
