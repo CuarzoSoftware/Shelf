@@ -207,11 +207,11 @@ public:
     void openDeskWindow() noexcept;
 
     /**
-     * @brief Brings up the most recent of @p windows that isn't minimized, else restores the last one.
+     * @brief Brings up the last used of @p windows that isn't minimized, else restores the last used one.
      *
      * Clicking an app (or the Desk tile) with windows. Does nothing if @p windows is empty.
      */
-    static void ActivateWindows(const std::vector<MForeignToplevel*> &windows) noexcept;
+    void activateWindows(const std::vector<MForeignToplevel*> &windows) noexcept;
 
     /// An app is being dragged out of a dock: every screen catches the drop (see DropCatcher).
     void setAppDragging(bool dragging) noexcept;
@@ -331,6 +331,7 @@ private:
     void updateModel() noexcept;
 
     std::vector<MForeignToplevel*> m_windows; // In the order they appeared
+    std::vector<MForeignToplevel*> m_used;    // The same, the last used (activated) ones at the end
     std::vector<App> m_apps;
     std::vector<std::string> m_scopedApps;   // App ids with an active systemd unit (sorted)
     std::vector<std::string> m_runningOrder; // Running unpinned apps, in the order they started running

@@ -308,7 +308,7 @@ void Dock::rebuildItems() noexcept
     syncLaunchpadItem();
     m_appItems.clear();
 
-    // Apps: activate the app's most recent window (restoring it if minimized), or launch it if it has
+    // Apps: activate the app's last used window (restoring it if minimized), or launch it if it has
     // none: pinned but not running, or running without windows (e.g. closed to the background,
     // launching it again shows its window: they're single instance).
     for (const auto &app : shelf->apps())
@@ -325,7 +325,7 @@ void Dock::rebuildItems() noexcept
                 if (a.windows.empty())
                     launchApp(appId);
                 else
-                    Shelf::ActivateWindows(a.windows);
+                    GetShelf()->activateWindows(a.windows);
 
                 return;
             }
@@ -1697,7 +1697,7 @@ void Dock::syncDeskItem() noexcept
         if (shelf->deskWindows().empty())
             shelf->openDeskWindow();
         else
-            Shelf::ActivateWindows(shelf->deskWindows());
+            shelf->activateWindows(shelf->deskWindows());
     };
     m_deskItem->onContextMenu = [this](const CZPointerButtonEvent &e){
         openMenu(*m_deskItem, e, [](Dock &dock){ dock.buildDeskMenu(); });

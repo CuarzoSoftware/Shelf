@@ -155,8 +155,13 @@ void Shelf::addWindow(MForeignToplevel *window) noexcept
         return;
 
     m_windows.push_back(window);
+    m_used.push_back(window);
 
     window->onPropsChanged.subscribe(this, [this, window](CZBitset<MForeignToplevel::Changes> changes){
+        if (changes.has(MForeignToplevel::CHState) && window->props().state.has(MForeignToplevel::Activated))
+            if (auto it { std::find(m_used.begin(), m_used.end(), window) }; it != m_used.end())
+                std::rotate(it, it + 1, m_used.end());
+
         // The user went to it: the app's icon stops bouncing for attention
         if (changes.has(MForeignToplevel::CHState) && window->props().state.has(MForeignToplevel::Activated))
             for (MScreen *s : marco->screens())
@@ -173,6 +178,7 @@ void Shelf::addWindow(MForeignToplevel *window) noexcept
 void Shelf::removeWindow(MForeignToplevel *window) noexcept
 {
     std::erase(m_windows, window);
+    std::erase(m_used, window);
     std::erase(m_minimized, window);
     updateModel();
 }
@@ -576,16 +582,20 @@ bool Shelf::IsDeskWindow(const MForeignToplevel &window) noexcept
     return window.props().appId == DeskAppId;
 }
 
-void Shelf::ActivateWindows(const std::vector<MForeignToplevel*> &windows) noexcept
+void Shelf::activateWindows(const std::vector<MForeignToplevel*> &windows) noexcept
 {
     if (windows.empty())
         return;
 
-    // Prefer a window that isn't minimized; else restore the last one.
-    MForeignToplevel *target { windows.back() };
+    // Prefer a window that isn't minimized; else restore one. The last used, wherever it is.
+    MForeignToplevel *target {}, *minimized {};
 
-    for (auto it = windows.rbegin(); it != windows.rend(); it++)
-        if (!(*it)->props().state.has(MForeignToplevel::Minimized)) { target = *it; break; }
+    for (MForeignToplevel *w : m_used)
+        if (std::find(windows.begin(), windows.end(), w) != windows.end())
+            (w->props().state.has(MForeignToplevel::Minimized) ? minimized : target) = w;
+
+    if (!target)
+        target = minimized ? minimized : windows.back();
 
     if (target->props().state.has(MForeignToplevel::Minimized))
         target->setMinimized(false);
