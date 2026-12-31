@@ -1,33 +1,25 @@
 #include <Core/AppEntryFile.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <cctype>
 #include <fstream>
 #include <string_view>
-#include <unistd.h>
 
+using namespace CZ;
 namespace fs = std::filesystem;
 
 static constexpr const char *MainGroup { "[Desktop Entry]" };
 
-static std::string Trimmed(const std::string &str) noexcept
-{
-    const size_t first { str.find_first_not_of(" \t") };
-
-    if (first == std::string::npos)
-        return {};
-
-    return str.substr(first, str.find_last_not_of(" \t") - first + 1);
-}
-
 // The key of a "Key=Value" line (trimmed), empty if it isn't one
 static std::string KeyOf(const std::string &line) noexcept
 {
-    const std::string trimmed { Trimmed(line) };
+    const std::string trimmed { CZStringUtils::Trim(line) };
 
     if (trimmed.empty() || trimmed.front() == '#' || trimmed.front() == '[')
         return {};
 
     const size_t eq { trimmed.find('=') };
-    return eq == std::string::npos ? std::string {} : Trimmed(trimmed.substr(0, eq));
+    return eq == std::string::npos ? std::string {} : CZStringUtils::Trim(trimmed.substr(0, eq));
 }
 
 AppEntryFile::AppEntryFile() noexcept : m_lines { MainGroup, "Type=Application" } {}
@@ -59,32 +51,12 @@ std::optional<AppEntryFile> AppEntryFile::Load(const fs::path &path) noexcept
 
 bool AppEntryFile::save(const fs::path &path) const noexcept
 {
-    const fs::path temp { path.string() + ".tmp-" + std::to_string(getpid()) };
+    std::string text;
 
-    {
-        std::ofstream file { temp, std::ios::trunc };
+    for (const auto &line : m_lines)
+        text += line + "\n";
 
-        if (!file)
-            return false;
-
-        for (const auto &line : m_lines)
-            file << line << '\n';
-
-        if (!file.flush())
-        {
-            std::error_code ec;
-            fs::remove(temp, ec);
-            return false;
-        }
-    }
-
-    std::error_code ec;
-    fs::rename(temp, path, ec);
-
-    if (ec)
-        fs::remove(temp, ec);
-
-    return !ec;
+    return CZFileUtils::Write(path, text);
 }
 
 std::pair<size_t, size_t> AppEntryFile::mainGroup() const noexcept
@@ -93,7 +65,7 @@ std::pair<size_t, size_t> AppEntryFile::mainGroup() const noexcept
 
     for (size_t i = 0; i < m_lines.size(); i++)
     {
-        const std::string trimmed { Trimmed(m_lines[i]) };
+        const std::string trimmed { CZStringUtils::Trim(m_lines[i]) };
 
         if (first == m_lines.size())
         {
@@ -113,7 +85,7 @@ std::string AppEntryFile::get(const std::string &key) const noexcept
 
     for (size_t i = first; i < end; i++)
         if (KeyOf(m_lines[i]) == key)
-            return Trimmed(m_lines[i].substr(m_lines[i].find('=') + 1));
+            return CZStringUtils::Trim(m_lines[i].substr(m_lines[i].find('=') + 1));
 
     return {};
 }
@@ -141,7 +113,7 @@ void AppEntryFile::set(const std::string &key, const std::string &value) noexcep
     // After its last key (not after the blank lines before the next group)
     size_t at { end };
 
-    while (at > first && Trimmed(m_lines[at - 1]).empty())
+    while (at > first && CZStringUtils::Trim(m_lines[at - 1]).empty())
         at--;
 
     m_lines.insert(m_lines.begin() + long(at), key + "=" + value);
@@ -252,7 +224,7 @@ AppEntryFile::Command AppEntryFile::SplitExec(const std::string &exec) noexcept
 
     if (!first || (*first != "env" && *first != "/usr/bin/env"))
     {
-        result.command = Trimmed(exec);
+        result.command = CZStringUtils::Trim(exec);
         return result;
     }
 
@@ -265,7 +237,7 @@ AppEntryFile::Command AppEntryFile::SplitExec(const std::string &exec) noexcept
 
         if (!arg || eq == std::string::npos || !IsVariableName(arg->substr(0, eq)))
         {
-            result.command = Trimmed(exec.substr(start));
+            result.command = CZStringUtils::Trim(exec.substr(start));
             break;
         }
 
@@ -276,7 +248,7 @@ AppEntryFile::Command AppEntryFile::SplitExec(const std::string &exec) noexcept
     if (result.command.empty())
     {
         result.environment.clear();
-        result.command = Trimmed(exec);
+        result.command = CZStringUtils::Trim(exec);
     }
 
     return result;
@@ -290,7 +262,7 @@ std::string AppEntryFile::JoinExec(const Command &command) noexcept
         if (IsVariableName(name))
             exec += (exec.empty() ? "env " : " ") + name + "=" + QuoteArg(value);
 
-    const std::string cmd { Trimmed(command.command) };
+    const std::string cmd { CZStringUtils::Trim(command.command) };
 
     if (exec.empty())
         return cmd;

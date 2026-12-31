@@ -223,22 +223,8 @@ public:
     /// Emitted after trashFull() changes.
     CZSignal<> onTrashChanged;
 
-    /**
-     * @brief Moves the files of a dropped `text/uri-list` to the trash.
-     *
-     * @param fd The read end of the drop's data pipe (owned: closed when done). Read without
-     *           blocking the event loop.
-     */
-    void trashDroppedFiles(Int32 fd) noexcept;
-
-    /**
-     * @brief Reads a dropped (or dragged) `text/uri-list` as it arrives, then calls @p done with its
-     *        local files.
-     *
-     * @param fd The read end of the data pipe (owned: closed when done). Read without blocking the
-     *           event loop. Nothing is called if it's -1.
-     */
-    void readDroppedFiles(Int32 fd, std::function<void(std::vector<std::filesystem::path>)> done) noexcept;
+    /// Moves @p paths to the trash.
+    void trashFiles(const std::vector<std::filesystem::path> &paths) noexcept;
 
     /**
      * @brief Pins the apps of the .desktop files in @p files (other files are ignored), from
@@ -277,10 +263,6 @@ public:
     /// Emitted after folders() changes (a folder added, removed or moved: not its items, see FolderStack::onChanged).
     CZSignal<> onFoldersChanged;
 
-    /// An XDG user directory (user-dirs.dirs key without the XDG_/_DIR, e.g. "DOWNLOAD"), or
-    /// ~/@p fallback.
-    std::filesystem::path userDir(const std::string &key, const std::string &fallback) const noexcept;
-
     /// Emitted after apps(), minimized() or deskRunning() change.
     CZSignal<> onWindowsChanged;
 
@@ -310,7 +292,6 @@ private:
     // or their plugin is added or removed (see Assets::iconPlugins())
     void initIconPlugins() noexcept;
     void updateTrashState() noexcept;
-    void trashFiles(const std::vector<std::filesystem::path> &paths) noexcept;
     void setDeskRunning(bool running) noexcept;
 
     /// Crystals' Exposé shown/hidden on the output named @p output (org.cuarzo.Crystals ExposeChanged):
@@ -344,7 +325,6 @@ private:
     bool m_appDragging { false };
     Int32 m_inotify { -1 }, m_trashWatch { -1 }, m_trashFilesWatch { -1 };
     std::shared_ptr<CZEventSource> m_inotifySource;
-    std::vector<std::shared_ptr<CZEventSource>> m_dropReaders; // Dropped uri-lists being read
     sd_bus_slot *m_deskMatch {};
     sd_bus_slot *m_exposeMatch {};
     sd_bus_slot *m_attentionMatch {};

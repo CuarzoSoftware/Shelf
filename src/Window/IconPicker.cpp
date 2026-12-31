@@ -10,21 +10,15 @@
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/XDG/XDGIconTheme.h>
 #include <CZ/XDG/XDGIconDirectory.h>
 #include <CZ/XDG/XDGIcon.h>
 #include <linux/input-event-codes.h>
 #include <sys/eventfd.h>
-#include <cstring>
 #include <algorithm>
 #include <unordered_set>
-
-static std::string Lowercase(std::string str) noexcept
-{
-    std::transform(str.begin(), str.end(), str.begin(), [](unsigned char c){ return std::tolower(c); });
-    return str;
-}
 
 /* ------------------------------------------- Cells ------------------------------------------- */
 
@@ -352,7 +346,7 @@ void IconPicker::filter() noexcept
         return; // Still loading
 
     // Exact match, then those starting with it, then those containing it
-    const std::string query { Lowercase(search.text()) };
+    const std::string query { CZStringUtils::Lower(search.text()) };
     std::vector<const Item*> exact, prefix, contains;
     const std::string *lastName { nullptr };
     std::string lower;
@@ -368,7 +362,7 @@ void IconPicker::filter() noexcept
         // Versions of the same icon come together: lowercased once
         if (!lastName || *lastName != *item.name)
         {
-            lower = Lowercase(*item.name);
+            lower = CZStringUtils::Lower(*item.name);
             lastName = item.name;
         }
 

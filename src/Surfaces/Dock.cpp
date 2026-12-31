@@ -14,6 +14,7 @@
 #include <CZ/Core/Events/CZEvent.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
+#include <CZ/XDG/XDGUri.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -888,7 +889,7 @@ void Dock::startDrag(DockItem &item, const CZPointerButtonEvent &press) noexcept
             if (!entry)
                 return;
 
-            const std::string uri { "file://" + entry->path.string() + "\r\n" };
+            const std::string uri { XDGUri::List({ entry->path }) };
             [[maybe_unused]] const auto written { write(fd, uri.data(), uri.size()) };
         };
     }
@@ -1198,7 +1199,7 @@ void Dock::peekFiles(MDNDOffer &offer) noexcept
     const UInt64 serial { ++m_peekSerial };
     CZWeak<Dock> self { this };
 
-    GetShelf()->readDroppedFiles(offer.receive("text/uri-list"), [this, self, serial](std::vector<std::filesystem::path> files){
+    offer.readFilesLater(false, [this, self, serial](std::vector<std::filesystem::path> files){
         if (!self.get() || serial != m_peekSerial)
             return;
 
@@ -1234,10 +1235,10 @@ void Dock::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
 {
     if (overTrash(offer, pos))
     {
-        // Read the file list asynchronously (the source writes it from its own event loop).
-        const Int32 fd { offer.receive("text/uri-list") };
-        offer.finish();
-        GetShelf()->trashDroppedFiles(fd);
+        offer.readFilesLater(true, [](std::vector<std::filesystem::path> files){
+            if (GetShelf())
+                GetShelf()->trashFiles(files);
+        });
         dndLeft(); // No leave event follows a drop
         return;
     }

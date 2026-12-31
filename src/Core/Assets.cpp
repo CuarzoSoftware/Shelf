@@ -22,6 +22,7 @@
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AssetBroker/ABIconPluginManager.h>
 #include <CZ/AssetBroker/ABUtils.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -295,17 +296,16 @@ std::shared_ptr<RImage> Assets::folderIcon(const fs::path &path) noexcept
 
     if (shelf)
     {
-        static constexpr std::pair<const char*, const char*> dirs[] {
-            { "DOWNLOAD", "folder-download" }, { "DOCUMENTS", "folder-documents" }, { "PICTURES", "folder-pictures" },
-            { "MUSIC", "folder-music" }, { "VIDEOS", "folder-videos" }, { "DESKTOP", "user-desktop" },
-            { "PUBLICSHARE", "folder-publicshare" }, { "TEMPLATES", "folder-templates" } };
+        static constexpr std::pair<XDGUserDirs::Folder, const char*> dirs[] {
+            { XDGUserDirs::Downloads, "folder-download" }, { XDGUserDirs::Documents, "folder-documents" },
+            { XDGUserDirs::Pictures, "folder-pictures" }, { XDGUserDirs::Music, "folder-music" },
+            { XDGUserDirs::Videos, "folder-videos" }, { XDGUserDirs::Desktop, "user-desktop" },
+            { XDGUserDirs::PublicShare, "folder-publicshare" }, { XDGUserDirs::Templates, "folder-templates" } };
 
-        static constexpr const char *fallbacks[] { "Downloads", "Documents", "Pictures", "Music", "Videos", "Desktop", "Public", "Templates" };
-
-        for (size_t i = 0; i < std::size(dirs); i++)
-            if (shelf->userDir(dirs[i].first, fallbacks[i]) == path)
+        for (const auto &[folder, icon] : dirs)
+            if (XDGUserDirs::Get(folder) == path)
             {
-                names.emplace_back(dirs[i].second);
+                names.emplace_back(icon);
                 break;
             }
 

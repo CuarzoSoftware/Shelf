@@ -1,26 +1,17 @@
 #include <Core/Settings.h>
 #include <Core/Log.h>
+#include <CZ/Core/Utils/CZConfigFile.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <CZ/XDG/XDGINI.h>
 #include <cstdlib>
-#include <fstream>
 #include <algorithm>
-#include <pwd.h>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
 fs::path Settings::FilePath() noexcept
 {
-    fs::path dir;
-
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        dir = config;
-    else if (const char *home { getenv("HOME") }; home && home[0] == '/')
-        dir = fs::path(home) / ".config";
-    else if (const passwd *pw { getpwuid(getuid()) }; pw && pw->pw_dir)
-        dir = fs::path(pw->pw_dir) / ".config";
-
-    return dir / "cz-shelf" / "shelf.conf";
+    return CZConfigFile::Path("cz-shelf", "shelf.conf");
 }
 
 void Settings::load() noexcept
@@ -51,28 +42,16 @@ void Settings::load() noexcept
 
     if (auto it { dock->second.find("PinnedApps") }; it != dock->second.end())
     {
-        std::string id;
-
-        for (const char c : it->second + ";")
-        {
-            if (c != ';') { id += c; continue; }
+        for (const auto &id : CZStringUtils::Split(it->second, ';'))
             if (!id.empty() && std::find(pinnedApps.begin(), pinnedApps.end(), id) == pinnedApps.end())
                 pinnedApps.emplace_back(id);
-            id.clear();
-        }
     }
 
     if (auto it { dock->second.find("OfferedApps") }; it != dock->second.end())
     {
-        std::string id;
-
-        for (const char c : it->second + ";")
-        {
-            if (c != ';') { id += c; continue; }
+        for (const auto &id : CZStringUtils::Split(it->second, ';'))
             if (!id.empty() && std::find(offeredApps.begin(), offeredApps.end(), id) == offeredApps.end())
                 offeredApps.emplace_back(id);
-            id.clear();
-        }
     }
 
     if (auto it { dock->second.find("AutoHide") }; it != dock->second.end())
@@ -118,41 +97,24 @@ void Settings::load() noexcept
 
 void Settings::save() noexcept
 {
-    const fs::path path { FilePath() };
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
+    std::string text { "[Dock]\nPinnedApps=" };
 
-    // Write to a temporary file first so a crash can't leave a truncated settings file.
-    const fs::path tmp { path.string() + ".tmp" };
-    {
-        std::ofstream out { tmp, std::ios::trunc };
+    for (const auto &id : pinnedApps)
+        text += id + ";";
 
-        if (!out)
-        {
-            Log(CZError, CZLN, "Failed to write the settings file {}", tmp.string());
-            return;
-        }
+    text += "\nOfferedApps=";
 
-        out << "[Dock]\nPinnedApps=";
+    for (const auto &id : offeredApps)
+        text += id + ";";
 
-        for (const auto &id : pinnedApps)
-            out << id << ';';
+    text += std::string("\nAutoHide=") + CZConfigFile::Text(autoHide) + "\nTileSize=" + std::to_string(tileSize) +
+            "\nFolders=" + std::to_string(folders.size()) + "\n";
 
-        out << "\nOfferedApps=";
+    for (size_t i = 0; i < folders.size(); i++)
+        text += "\n[Folder " + std::to_string(i) + "]\nPath=" + folders[i].path.string() + "\nSortBy=" + folders[i].sortBy + "\n";
 
-        for (const auto &id : offeredApps)
-            out << id << ';';
+    std::string error;
 
-        out << "\nAutoHide=" << (autoHide ? "true" : "false");
-        out << "\nTileSize=" << tileSize;
-        out << "\nFolders=" << folders.size() << '\n';
-
-        for (size_t i = 0; i < folders.size(); i++)
-            out << "\n[Folder " << i << "]\nPath=" << folders[i].path.string() << "\nSortBy=" << folders[i].sortBy << '\n';
-    }
-
-    fs::rename(tmp, path, ec);
-
-    if (ec)
-        Log(CZError, CZLN, "Failed to save the settings file {}: {}", path.string(), ec.message());
+    if (const fs::path path { FilePath() }; !CZFileUtils::Write(path, text, {}, &error))
+        Log(CZError, CZLN, "Failed to save the settings file {}: {}", path.string(), error);
 }

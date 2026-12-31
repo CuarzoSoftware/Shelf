@@ -14,14 +14,15 @@
 #include <CZ/Core/CZBus.h>
 #include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTimer.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/XDG/XDGUserDirs.h>
+#include <CZ/XDG/XDGUri.h>
 #include <CZ/XDG/XDGTrash.h>
 #include <sys/inotify.h>
-#include <fcntl.h>
 #include <cerrno>
 #include <systemd/sd-bus.h>
 #include <sys/syscall.h>
-#include <sys/wait.h>
-#include <sstream>
 #include <unistd.h>
 #include <algorithm>
 #include <optional>
@@ -91,7 +92,6 @@ Shelf::~Shelf() noexcept
     if (m_systemdMatch)
         sd_bus_slot_unref(m_systemdMatch);
 
-    m_dropReaders.clear();
     m_folders.clear();
     m_inotifySource.reset();
 
@@ -720,45 +720,6 @@ void Shelf::trashFiles(const std::vector<std::filesystem::path> &paths) noexcept
     updateTrashState();
 }
 
-void Shelf::trashDroppedFiles(Int32 fd) noexcept
-{
-    readDroppedFiles(fd, [this](std::vector<std::filesystem::path> files){ trashFiles(files); });
-}
-
-void Shelf::readDroppedFiles(Int32 fd, std::function<void(std::vector<std::filesystem::path>)> done) noexcept
-{
-    if (fd < 0)
-        return;
-
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    auto data { std::make_shared<std::string>() };
-
-    // The source writes the list asynchronously (it may even be busy): read as it arrives.
-    auto reader { CZEventSource::Make(fd, EPOLLIN | EPOLLHUP, CZOwn::Own, [this, data, done](int fd, UInt32, CZEventSource *source){
-        char buf[4096];
-        ssize_t n;
-
-        while ((n = read(fd, buf, sizeof(buf))) > 0)
-            data->append(buf, size_t(n));
-
-        if (n < 0 && (errno == EAGAIN || errno == EINTR))
-            return; // More to come
-
-        // EOF (or error): done.
-        done(XDGTrash::ParseUriList(*data));
-
-        // Drop the source outside its own callback.
-        CZTimer::OneShot(0, [this, source](CZTimer*){
-            std::erase_if(m_dropReaders, [source](const auto &r){ return r.get() == source; });
-        });
-    }) };
-
-    if (reader)
-        m_dropReaders.emplace_back(std::move(reader));
-    else
-        close(fd);
-}
-
 bool Shelf::pinDesktopFiles(const std::vector<std::filesystem::path> &files, size_t index) noexcept
 {
     if (!xdgkit)
@@ -1107,16 +1068,7 @@ bool Shelf::launch(const std::string &appId, const XDGGPU *gpu) noexcept
 bool Shelf::LaunchpadInstalled() noexcept
 {
     // Looked up once: in the PATH, like Crystals starts it
-    static const bool installed { []{
-        const char *env { getenv("PATH") };
-        std::stringstream path { env ? env : "/usr/local/bin:/usr/bin" };
-
-        for (std::string dir; std::getline(path, dir, ':');)
-            if (!dir.empty() && access((dir + "/cz-launchpad").c_str(), X_OK) == 0)
-                return true;
-
-        return false;
-    }() };
+    static const bool installed { !CZProcess::Find("cz-launchpad").empty() };
     return installed;
 }
 
@@ -1179,50 +1131,12 @@ void Shelf::OpenTrash() noexcept
 
 /* ----------------------------------------- Folders ----------------------------------------- */
 
-std::filesystem::path Shelf::userDir(const std::string &key, const std::string &fallback) const noexcept
-{
-    namespace fs = std::filesystem;
-    const fs::path home { xdgkit ? xdgkit->homeDir() : fs::path(getenv("HOME") ? getenv("HOME") : "/") };
-    fs::path configHome { home / ".config" };
-
-    if (const char *env { getenv("XDG_CONFIG_HOME") }; env && env[0] == '/')
-        configHome = env;
-
-    // user-dirs.dirs: XDG_DOWNLOAD_DIR="$HOME/Downloads"
-    const std::string prefix { "XDG_" + key + "_DIR=" };
-    std::ifstream in { configHome / "user-dirs.dirs" };
-    std::string line;
-    fs::path dir;
-
-    while (std::getline(in, line))
-    {
-        if (!line.starts_with(prefix))
-            continue;
-
-        std::string value { line.substr(prefix.size()) };
-
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
-            value = value.substr(1, value.size() - 2);
-
-        if (value.starts_with("$HOME"))
-            dir = home / value.substr(value.size() > 5 && value[5] == '/' ? 6 : 5);
-        else if (!value.empty() && value.front() == '/')
-            dir = value;
-    }
-
-    // Pointing at $HOME means "disabled".
-    if (dir.empty() || dir == home)
-        dir = home / fallback;
-
-    return dir.lexically_normal();
-}
-
 void Shelf::initFolders() noexcept
 {
     // Never set (e.g. the first launch): the Downloads folder, like the macOS Dock's
     if (!settings.foldersSet)
     {
-        settings.folders = { Settings::Folder { userDir("DOWNLOAD", "Downloads"), "date-added" } };
+        settings.folders = { Settings::Folder { XDGUserDirs::Get(XDGUserDirs::Downloads), "date-added" } };
         settings.foldersSet = true;
         settings.save();
     }
@@ -1329,30 +1243,9 @@ void Shelf::setFolderSort(const std::filesystem::path &path, FolderStack::Sort s
     }
 }
 
-// file:// URI of @p path, percent-encoded
-static std::string FileURI(const std::filesystem::path &path) noexcept
-{
-    static constexpr const char *hex { "0123456789ABCDEF" };
-    std::string uri { "file://" };
-
-    for (const unsigned char c : path.string())
-    {
-        if (std::isalnum(c) || std::strchr("/-._~", c))
-            uri += char(c);
-        else
-        {
-            uri += '%';
-            uri += hex[c >> 4];
-            uri += hex[c & 15];
-        }
-    }
-
-    return uri;
-}
-
 void Shelf::openFolder(const std::filesystem::path &path) noexcept
 {
-    const std::string uri { FileURI(path) };
+    const std::string uri { XDGUri::FromPath(path) };
 
     // Desk's FileManager1 (a window for it, or its window brought up), with a token so it takes the focus
     if (m_deskRunning && m_bus)
@@ -1479,23 +1372,16 @@ fs::path Shelf::installedEntry(const std::string &appId) noexcept
     if (!xdgkit || appId.empty())
         return {};
 
-    std::vector<fs::path> dirs;
-
-    if (const char *dataHome { getenv("XDG_DATA_HOME") }; dataHome && dataHome[0] == '/')
-        dirs.emplace_back(fs::path(dataHome) / "applications");
-    else if (!xdgkit->homeDir().empty())
-        dirs.emplace_back(xdgkit->homeDir() / ".local/share/applications");
-
-    for (const auto &dir : xdgkit->dataDirs())
-        dirs.emplace_back(dir / "applications");
-
-    std::string lower { appId };
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c){ return std::tolower(c); });
+    const std::string lower { CZStringUtils::Lower(appId) };
+    const fs::path own { xdgkit->cuarzoApplicationsDir() };
 
     // The first file wins (like XDGKit::desktopEntry()): a Hidden one means the app was removed
-    for (const auto &dir : dirs)
+    for (const auto &dir : xdgkit->applicationDirs())
         for (const auto &id : { appId, lower })
         {
+            if (dir == own)
+                continue;
+
             std::error_code ec;
             const fs::path file { dir / (id + ".desktop") };
 
