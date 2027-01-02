@@ -181,6 +181,15 @@ public:
     /// Tells Crystals where its item is, in the surface the spots of windows are given on (see Dock::reportThumbnailRects()).
     void reportTabGroupRect(UInt32 id, const SkIRect &rect) noexcept;
 
+    /**
+     * @brief Tells where the dock of the screen named @p output is: DockRect(s output, i x, i y,
+     *        i width, i height) on /org/cuarzo/Shelf (interface org.cuarzo.Shelf).
+     *
+     * In the screen's coordinates, empty while it's hidden. Sent again when Desk emits Started on
+     * /org/cuarzo/Desk (interface org.cuarzo.Desk). For the little characters who live on the desktop.
+     */
+    void reportDockRect(const std::string &output, const SkIRect &rect) noexcept;
+
     /// All toplevels, in the order they appeared.
     const std::vector<MForeignToplevel*> &windows() const noexcept { return m_windows; }
 
@@ -330,6 +339,7 @@ private:
     sd_bus_slot *m_attentionMatch {};
     sd_bus_slot *m_fullscreenMatch {};
     sd_bus_slot *m_tabGroupMatch {};
+    sd_bus_slot *m_deskStartedMatch {};
     sd_bus_slot *m_systemdMatch {};
     std::unordered_set<std::string> m_fullscreenOutputs;
     std::shared_ptr<CZBus> m_bus;

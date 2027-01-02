@@ -518,6 +518,7 @@ void Dock::layoutEvent(const CZLayoutEvent &event)
 
     // Size, tile size or position changes move the thumbnail slots.
     reportThumbnailRects();
+    reportRect();
 }
 
 Int32 Dock::shownMargin() const noexcept
@@ -534,6 +535,29 @@ Int32 Dock::hiddenMargin() const noexcept
     const Int32 height { std::isnan(laidOut) ? Int32(std::lround(m_metrics.height))
                                              : std::max(Int32(std::lround(m_metrics.height)), Int32(std::lround(laidOut))) };
     return -(height + DockFrame::BaseMargins().fBottom - DOCK_HIDDEN_VISIBLE);
+}
+
+void Dock::reportRect(bool always) noexcept
+{
+    SkIRect rect { SkIRect::MakeEmpty() };
+
+    // Where it's heading, not each step of the slide
+    if (const SkISize screenSize { screen() ? screen()->logicalSize() : SkISize::MakeEmpty() };
+        !screenSize.isEmpty() && (m_slide.isRunning() ? m_to : m_progress) > 0.0)
+    {
+        const Float32 width { layout().calculatedWidth() }, height { layout().calculatedHeight() };
+
+        if (width > 0.f && height > 0.f) // Not laid out yet: NaN
+            rect = SkIRect::MakeXYWH(Int32(std::lround((screenSize.width() - width) / 2.f)),
+                                     Int32(std::lround(screenSize.height() - DOCK_SCREEN_GAP - height)),
+                                     Int32(std::lround(width)), Int32(std::lround(height)));
+    }
+
+    if (!screen() || (!always && m_reportedRect == rect))
+        return;
+
+    m_reportedRect = rect;
+    GetShelf()->reportDockRect(screen()->props().name, rect);
 }
 
 void Dock::updateInputRegion() noexcept
@@ -680,6 +704,7 @@ void Dock::animateTo(Float64 target) noexcept
     m_to = target;
     m_slide.setDuration(std::max<UInt32>(1, UInt32(std::lround(DOCK_SLIDE_MS * std::fabs(m_to - m_from)))));
     m_slide.reset();
+    reportRect();
 }
 
 void Dock::setProgress(Float64 progress) noexcept
@@ -702,6 +727,8 @@ void Dock::setProgress(Float64 progress) noexcept
 
     if (auto *frame { static_cast<DockFrame*>(decorations()) })
         frame->setFrameOpacity(opacity);
+
+    reportRect();
 }
 
 bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept

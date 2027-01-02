@@ -71,6 +71,9 @@ public:
      */
     void setFullscreen(bool fullscreen) noexcept;
 
+    /// Tells Desk where the dock is on its screen (see Shelf::reportDockRect()), if that changed or @p always.
+    void reportRect(bool always = false) noexcept;
+
     /// Slides the dock in / out (no-op if already there or heading there).
     void show() noexcept;
     void hide() noexcept;
@@ -328,6 +331,7 @@ private:
 
     // 0 = hidden, 1 = shown
     Float64 m_progress { 0.0 };
+    std::optional<SkIRect> m_reportedRect; // See reportRect()
     std::optional<Int32> m_bottomMargin; // As last set (setProgress())
     Float64 m_from { 0.0 };
     Float64 m_to { 0.0 };

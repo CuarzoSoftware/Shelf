@@ -474,6 +474,17 @@ void Shelf::initDeskWatch() noexcept
             return 0;
         }, nullptr, this);
 
+    // Desk (re)started: it doesn't know where the docks are
+    sd_bus_match_signal_async(bus->bus(), &m_deskStartedMatch, nullptr, "/org/cuarzo/Desk", "org.cuarzo.Desk", "Started",
+        [](sd_bus_message *, void *data, sd_bus_error *) -> int {
+            if (_shelf == data)
+                for (MScreen *screen : _shelf->marco->screens())
+                    if (auto *dock { static_cast<Dock*>(screen->userData) })
+                        dock->reportRect(true);
+
+            return 0;
+        }, nullptr, this);
+
     // Crystals sends the current state when told we're here (e.g. Shelf restarted)
     sd_bus_emit_signal(bus->bus(), "/org/cuarzo/Shelf", "org.cuarzo.Shelf", "Started", "");
 
@@ -533,6 +544,16 @@ void Shelf::reportTabGroupRect(UInt32 id, const SkIRect &rect) noexcept
 
     sd_bus_emit_signal(m_bus->bus(), "/org/cuarzo/Shelf", "org.cuarzo.Shelf", "TabGroupRect", "uiiii",
         id, rect.x(), rect.y(), rect.width(), rect.height());
+    sd_bus_flush(m_bus->bus());
+}
+
+void Shelf::reportDockRect(const std::string &output, const SkIRect &rect) noexcept
+{
+    if (!m_bus)
+        return;
+
+    sd_bus_emit_signal(m_bus->bus(), "/org/cuarzo/Shelf", "org.cuarzo.Shelf", "DockRect", "siiii",
+        output.c_str(), rect.x(), rect.y(), rect.width(), rect.height());
     sd_bus_flush(m_bus->bus());
 }
 
@@ -873,8 +894,8 @@ void Shelf::setTileSize(Int32 tile) noexcept
 // (Desk and Launchpad have fixed tiles) nor Screenshot (a shortcut, like on macOS)
 static const std::vector<const char*> CuarzoApps
 {
-    "org.cuarzo.Mail", "org.cuarzo.Retina", "org.cuarzo.Calendar", "org.cuarzo.Contacts",
-    "org.cuarzo.Reminders", "org.cuarzo.LevelsPro", "org.cuarzo.Settings"
+    "org.cuarzo.Voyager", "org.cuarzo.Mail", "org.cuarzo.Retina", "org.cuarzo.Calendar",
+    "org.cuarzo.Contacts", "org.cuarzo.Reminders", "org.cuarzo.LevelsPro", "org.cuarzo.Settings"
 };
 
 void Shelf::pinDefaultApps() noexcept
@@ -887,7 +908,7 @@ void Shelf::pinDefaultApps() noexcept
     // it. No file manager: files are Desk's (its fixed tile, first in the dock)
     static const std::vector<std::vector<const char*>> defaults
     {
-        { "org.mozilla.firefox", "firefox", "firefox-esr" },
+        { "org.cuarzo.Voyager", "org.mozilla.firefox", "firefox", "firefox-esr" },                                                    // Browser
         { "google-chrome", "com.google.Chrome", "google-chrome-stable" },
         { "org.cuarzo.Mail", "org.mozilla.Thunderbird", "thunderbird", "org.gnome.Evolution", "org.gnome.Geary", "org.kde.kmail2" },   // Mail
         { "org.cuarzo.Retina", "org.gnome.Loupe", "org.gnome.eog", "org.kde.gwenview", "org.gnome.Papers", "org.gnome.Evince" },        // Pictures and PDFs
